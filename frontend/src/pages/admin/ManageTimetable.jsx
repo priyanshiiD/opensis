@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, Download, Pencil, Plus, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import TimetableGrid from '../../components/TimetableGrid';
@@ -9,6 +9,7 @@ import { getDepartmentLabel } from '../../constants/departments';
 import academicConfig from '../../../../shared/academicConfig.json';
 import roomConfig from '../../../../shared/roomConfig.json';
 import { TIMETABLE_MESSAGES } from '../../constants/timetableMessages';
+import { downloadAdminTimetablePdf } from '../../utils/downloadTimetablePdf';
 
 const DAYS = [
   { value: 1, label: 'Monday' },
@@ -501,13 +502,24 @@ export default function ManageTimetable() {
           <div className="flex items-center gap-2 text-primary-700"><Calendar className="h-5 w-5" /><span className="text-sm font-semibold">Academic planning</span></div>
           <h1 className="mt-1 text-2xl font-bold text-slate-800">Class Timetable</h1>
         </div>
-        {filtersReady && <button type="button" onClick={() => openCreate()} className="btn-primary"><Plus className="h-4 w-4" />{TIMETABLE_MESSAGES.ADD_CLASS}</button>}
+        {filtersReady && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadAdminTimetablePdf({ academicYear, section: section._id, semester, term }).catch(error => toast.error(error.message || 'Failed to download timetable PDF'))}
+              className="btn-secondary"
+            >
+              <Download className="h-4 w-4" />Download PDF
+            </button>
+            <button type="button" onClick={() => openCreate()} className="btn-primary"><Plus className="h-4 w-4" />{TIMETABLE_MESSAGES.ADD_CLASS}</button>
+          </div>
+        )}
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-3">
           <h2 className="font-semibold text-slate-800">HOD Signatures</h2>
-          <p className="text-xs text-slate-500">Optional department-wise signatures for student and faculty timetable PDFs.</p>
+          <p className="text-xs text-slate-500">Optional department-wise signatures for student, faculty, and admin timetable PDFs.</p>
         </div>
         <form onSubmit={uploadHodSignature} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <label className="label sm:w-64">

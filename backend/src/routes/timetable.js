@@ -11,6 +11,7 @@ router.get('/me/pdf', authenticate, authorize('student', 'faculty'), ctrl.downlo
 router.use(authenticate, authorize('admin'));
 router.get('/options', ctrl.getOptions);
 router.get('/admin/sections', ctrl.getAdminSections);
+router.get('/admin/pdf', ctrl.downloadAdminPdf);
 router.get('/faculty/:facultyId', ctrl.getFacultyEntriesForAdmin);
 router.get('/diagnostics/faculty-ids', ctrl.diagnoseFacultyIds);
 router.get('/', ctrl.getFilteredEntries);

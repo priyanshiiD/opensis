@@ -145,7 +145,7 @@ function drawEntry(doc, entry, x, y, width, height, role, studentBatch) {
     });
 }
 
-async function createTimetablePdf(response, { entries, role, headerName, section, studentBatch, academicYear, department, filename }) {
+async function createTimetablePdf(response, { entries, role, headerName, section, studentBatch, academicYear, semester, term, department, filename }) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30, bufferPages: true });
   response.setHeader('Content-Type', 'application/pdf');
   response.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -160,11 +160,13 @@ async function createTimetablePdf(response, { entries, role, headerName, section
       .text(`Department of ${departmentName}`, { align: 'center' });
   }
   doc.moveDown(0.15).font('Helvetica-Bold').fontSize(11).fillColor('#1e293b')
-    .text(role === 'student' ? `Student: ${headerName}` : `Faculty: ${headerName}`, { align: 'center' });
+    .text(role === 'student' ? `Student: ${headerName}` : role === 'faculty' ? `Faculty: ${headerName}` : 'Class Timetable', { align: 'center' });
   doc.font('Helvetica').fontSize(9).fillColor('#475569')
     .text(role === 'student'
       ? `Section: ${sectionLabel(section)}  |  Academic Year: ${academicYear}`
-      : `Academic Year: ${academicYear}`, { align: 'center' });
+      : role === 'admin'
+        ? `Section: ${sectionLabel(section)}  |  Academic Year: ${academicYear}  |  Semester: ${semester}  |  Term: ${term === 'july-december' ? 'July-December' : 'January-June'}`
+        : `Academic Year: ${academicYear}`, { align: 'center' });
 
   const tableTop = doc.y + 12;
   const timeWidth = 92;
