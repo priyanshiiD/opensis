@@ -19,6 +19,7 @@ router.get('/attendance', ctrl.getAttendance);
 router.get('/attendance/template', ctrl.downloadAttendanceTemplate);
 router.post('/attendance/bulk-upload', excelUpload.single('file'), ctrl.bulkUploadAttendance);
 router.get('/attendance/monthly-summary', ctrl.getMonthlyAttendanceSummary);
+router.post('/attendance/monthly-submit', ctrl.submitMonthlyAttendance);
 router.get('/attendance/monthly-export', ctrl.downloadMonthlyAttendanceReport);
 router.get('/attendance/detention-export', ctrl.downloadDetentionAttendanceReport);
 router.post('/attendance/monthly-notice', ctrl.publishMonthlyAttendanceNotice);

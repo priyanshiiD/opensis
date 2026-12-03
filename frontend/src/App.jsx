@@ -40,6 +40,7 @@ import BulkUploadFaculty from "./pages/admin/BulkUploadFaculty";
 import AdminFeedback from "./pages/admin/Feedback";
 import ManageTimetable from "./pages/admin/ManageTimetable";
 import AdminComplaints from "./pages/admin/Complaints";
+import AdminAttendanceReport from "./pages/admin/AttendanceReport";
 
 // Student pages
 import StudentDashboard from "./pages/student/Dashboard";
@@ -78,6 +79,7 @@ const adminNav = [
   { path: "/admin/bulk-upload-faculty", label: "Bulk Upload Faculty", icon: UserCheck },
   { path: "/admin/subjects", label: "Subjects & Labs", icon: BookOpen },
   { path: "/admin/results", label: "Results", icon: BarChart3 },
+  { path: "/admin/attendance-report", label: "Attendance Report", icon: ClipboardList },
   { path: "/admin/notices", label: "Notices", icon: Bell },
   { path: "/admin/feedback", label: "Feedback Review", icon: MessageSquare },
   { path: "/admin/complaints", label: "Complaints", icon: AlertCircle },
@@ -155,6 +157,7 @@ function App() {
           <Route path="/admin/complaints" element={<ProtectedRoute roles={["admin"]}><AdminLayout><AdminComplaints /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/timetable" element={<ProtectedRoute roles={["admin"]}><AdminLayout><ManageTimetable /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/results" element={<ProtectedRoute roles={["admin"]}><AdminLayout><AdminResults /></AdminLayout></ProtectedRoute>} />
+          <Route path="/admin/attendance-report" element={<ProtectedRoute roles={["admin"]}><AdminLayout><AdminAttendanceReport /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/bulk-upload-students" element={<ProtectedRoute roles={["admin"]}><AdminLayout><BulkUploadStudents /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/bulk-upload-faculty" element={<ProtectedRoute roles={["admin"]}><AdminLayout><BulkUploadFaculty /></AdminLayout></ProtectedRoute>} />
 

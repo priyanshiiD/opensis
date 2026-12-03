@@ -2,6 +2,8 @@ const Faculty = require('../models/Faculty');
 const Subject = require('../models/Subject');
 const Lab = require('../models/Lab');
 const Attendance = require('../models/Attendance');
+const AttendanceSubmission = require('../models/AttendanceSubmission');
+const attendanceConfig = require('../../../shared/attendanceConfig.json');
 const Assignment = require('../models/Assignment');
 const Notice = require('../models/Notice');
 const Result = require('../models/Result');
@@ -27,6 +29,11 @@ const Section = require('../models/Section');
 const FileAsset = require('../models/FileAsset');
 const { termForSemester } = require('../utils/scheme');
 const { saveUploadedFile } = require('../utils/fileAsset');
+const {
+  attendanceSubmissionScopeKey,
+  findLockedAttendanceSubmission,
+  snapshotMonthlyAttendance,
+} = require('../services/attendanceSubmission');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -75,11 +82,24 @@ const getMonthBounds = (monthValue) => {
     return null;
   }
   const [year, month] = monthValue.split('-').map(Number);
+  if (month < 1 || month > 12) return null;
   const start = new Date(year, month - 1, 1);
   start.setHours(0, 0, 0, 0);
   const end = new Date(year, month, 0);
   end.setHours(23, 59, 59, 999);
   return { start, end, daysInMonth: end.getDate(), year, month };
+};
+
+const monthKeyForDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+const monthBelongsToSemester = (month, session, semester) => {
+  const bounds = getMonthBounds(month);
+  const sessionStart = Number(String(session || '').slice(0, 4));
+  const sessionEnd = Number(String(session || '').slice(5, 9));
+  if (!bounds || !sessionStart || !sessionEnd) return false;
+  return Number(semester) % 2
+    ? bounds.year === sessionStart && bounds.month >= 7
+    : bounds.year === sessionEnd && bounds.month <= 6;
 };
 
 const formatDisplayDate = (date) => {
@@ -621,6 +641,9 @@ exports.markAttendance = async (req, res) => {
 
     const attendanceDate = toLocalDateOnly(date);
     if (!attendanceDate) return res.status(400).json({ success: false, message: 'Please select a valid date' });
+    if (isFutureDate(attendanceDate)) {
+      return res.status(400).json({ success: false, message: 'Attendance cannot be marked for a future date.' });
+    }
     if (!Array.isArray(records) || records.length === 0) {
       return res.status(400).json({ success: false, message: 'No attendance records provided' });
     }
@@ -636,6 +659,21 @@ exports.markAttendance = async (req, res) => {
     } else {
       const roster = await getClassRoster(item, item.semester, section || '', req.academicSession);
       rosterIds = new Set(roster.map((s) => String(s._id)));
+    }
+    const lockedSubmission = await findLockedAttendanceSubmission({
+      facultyId: faculty._id,
+      itemType,
+      itemId,
+      session: req.academicSession,
+      semester: item.semester,
+      month: monthKeyForDate(attendanceDate),
+      batch: batchName,
+    });
+    if (lockedSubmission) {
+      return res.status(409).json({
+        success: false,
+        message: `Attendance for ${monthKeyForDate(attendanceDate)} is ${lockedSubmission.status}. It is locked until an admin rejects the submission.`,
+      });
     }
 
     const submitted = records.filter((r) => r && r.studentId);
@@ -834,6 +872,12 @@ exports.bulkUploadAttendance = async (req, res) => {
 
     const attendanceDate = toLocalDateOnly(date);
     if (!attendanceDate) return res.status(400).json({ success: false, message: 'Please select a valid date' });
+    if (isFutureDate(attendanceDate)) {
+      try { fs.unlinkSync(req.file.path); } catch (err) {
+        console.error('Failed to remove uploaded attendance sheet:', err);
+      }
+      return res.status(400).json({ success: false, message: 'Attendance cannot be uploaded for a future date.' });
+    }
 
     let students;
     let batchName = '';
@@ -844,6 +888,22 @@ exports.bulkUploadAttendance = async (req, res) => {
       students = await getLabBatchStudents(scope.lab, scope.studentIds);
     } else {
       students = await getClassRoster(item, item.semester, '', req.academicSession);
+    }
+    const lockedSubmission = await findLockedAttendanceSubmission({
+      facultyId: faculty._id,
+      itemType,
+      itemId,
+      session: req.academicSession,
+      semester: item.semester,
+      month: monthKeyForDate(attendanceDate),
+      batch: batchName,
+    });
+    if (lockedSubmission) {
+      try { fs.unlinkSync(req.file.path); } catch (e) { }
+      return res.status(409).json({
+        success: false,
+        message: `Attendance for ${monthKeyForDate(attendanceDate)} is ${lockedSubmission.status}. It is locked until an admin rejects the submission.`,
+      });
     }
     const rosterByRoll = new Map(students.map(student => [String(student.enrollmentNo).trim().toLowerCase(), student]));
 
@@ -932,6 +992,9 @@ const buildMonthlyAttendanceSummary = async ({ faculty, subjectId, labId, itemTy
 
   const monthBounds = getMonthBounds(month);
   if (!monthBounds) throw buildError('month is required in YYYY-MM format');
+  if (!monthBelongsToSemester(month, session, item.semester)) {
+    throw buildError('Selected month does not belong to this academic semester');
+  }
 
   let students;
   let batchName = '';
@@ -952,9 +1015,9 @@ const buildMonthlyAttendanceSummary = async ({ faculty, subjectId, labId, itemTy
   };
   if (itemType === 'lab') attendanceFilter.batch = batchName;
 
-  const attendanceDocs = await Attendance.find(attendanceFilter)
-    .sort({ date: 1 })
-    .lean();
+  const attendanceDocs = (await Attendance.find(attendanceFilter)
+    .sort({ date: 1, updatedAt: 1, _id: 1 })
+    .lean()).filter(attendance => !isFutureDate(toLocalDateOnly(attendance.date)));
 
   const monthDates = getMonthDateEntries(monthBounds);
   const rows = students.map((student) => ({
@@ -976,13 +1039,13 @@ const buildMonthlyAttendanceSummary = async ({ faculty, subjectId, labId, itemTy
       if (!row || dayIndex < 0 || dayIndex >= monthBounds.daysInMonth) return;
       const status = normalizeAttendanceStatus(record.status) || 'present';
       row.statuses[dayIndex] = status === 'present' ? 'P' : 'A';
-      row.markedDays += 1;
-      if (status === 'present') row.presentDays += 1;
-      else row.absentDays += 1;
     });
   });
 
   rows.forEach((row) => {
+    row.markedDays = row.statuses.filter(Boolean).length;
+    row.presentDays = row.statuses.filter(status => status === 'P').length;
+    row.absentDays = row.markedDays - row.presentDays;
     row.attendancePercentage = calculateAttendancePercentage(row.presentDays, row.markedDays);
   });
 
@@ -1061,7 +1124,7 @@ const createDetainedAttendanceWorkbook = async (summary) => {
   ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }; // Soft red header for detention
   ws.views = [{ state: 'frozen', ySplit: 1 }];
 
-  const detainedRows = rows.filter(row => row.attendancePercentage < 75);
+  const detainedRows = rows.filter(row => row.attendancePercentage < attendanceConfig.DETENTION_THRESHOLD_PERCENT);
 
   detainedRows.forEach((row) => {
     const values = {
@@ -1099,6 +1162,18 @@ exports.getMonthlyAttendanceSummary = async (req, res) => {
     const summary = await buildMonthlyAttendanceSummary({
       faculty, subjectId, labId, itemType, batch, month, session: req.academicSession,
     });
+    const submissionScope = {
+      facultyId: faculty._id,
+      itemType,
+      itemId: itemType === 'lab' ? labId : subjectId,
+      session: req.academicSession,
+      semester: summary.subject.semester,
+      month,
+      batch: summary.batchName || '',
+    };
+    const submission = await AttendanceSubmission.findOne({
+      scopeKey: attendanceSubmissionScopeKey(submissionScope),
+    }).select('status submittedAt reviewedAt reviewRemark').lean();
     res.json({
       success: true,
       data: {
@@ -1109,10 +1184,110 @@ exports.getMonthlyAttendanceSummary = async (req, res) => {
         days: summary.monthDates.map(entry => entry.day),
         dayLabels: summary.monthDates.map(entry => entry.label),
         students: summary.rows,
+        submission: submission || { status: 'not-submitted' },
       },
     });
   } catch (err) {
     res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};
+
+exports.submitMonthlyAttendance = async (req, res) => {
+  let lockedSubmission;
+  let priorRejectedSubmission;
+  try {
+    const { subjectId, labId, itemType = 'class', batch, month } = req.body;
+    const itemId = itemType === 'lab' ? labId : subjectId;
+    if (!itemId || !month || !['class', 'lab'].includes(itemType)) {
+      return res.status(400).json({ success: false, message: 'Class or lab and month are required' });
+    }
+
+    const faculty = await Faculty.findOne({ userId: req.user._id }).lean();
+    if (!faculty) return res.status(404).json({ success: false, message: 'Faculty profile not found' });
+    const { item, message } = await getAttendanceItem(faculty, itemId, itemType, req.academicSession);
+    if (!item) return res.status(message.endsWith('not found') ? 404 : 403).json({ success: false, message });
+    if (!getMonthBounds(month) || !monthBelongsToSemester(month, req.academicSession, item.semester)) {
+      return res.status(400).json({ success: false, message: 'Select a month within this academic semester.' });
+    }
+
+    let batchName = '';
+    if (itemType === 'lab') {
+      const scope = await resolveLabBatchScope(labId, batch, req.academicSession);
+      if (scope.status) return res.status(scope.status).json({ success: false, message: scope.message });
+      batchName = scope.batchName;
+    }
+    const scope = {
+      facultyId: faculty._id,
+      itemType,
+      itemId,
+      session: req.academicSession,
+      semester: Number(item.semester),
+      month,
+      batch: batchName,
+    };
+    const scopeKey = attendanceSubmissionScopeKey(scope);
+    priorRejectedSubmission = await AttendanceSubmission.findOne({ scopeKey }).lean();
+    if (priorRejectedSubmission && priorRejectedSubmission.status !== 'rejected') {
+      return res.status(409).json({
+        success: false,
+        message: `This month has already been ${priorRejectedSubmission.status}.`,
+      });
+    }
+    const lockFields = {
+      ...scope,
+      scopeKey,
+      itemCode: item.code,
+      itemName: item.name,
+      department: item.branch,
+      year: Math.ceil(Number(item.semester) / 2),
+      status: 'preparing',
+      submittedAt: new Date(),
+      sessionDates: [],
+      students: [],
+    };
+    lockedSubmission = priorRejectedSubmission
+      ? await AttendanceSubmission.findByIdAndUpdate(priorRejectedSubmission._id, {
+        $set: { status: 'preparing', submittedAt: lockFields.submittedAt, reviewRemark: '' },
+      }, { new: true, runValidators: true })
+      : await AttendanceSubmission.create(lockFields);
+
+    try {
+      const summary = await buildMonthlyAttendanceSummary({
+        faculty, subjectId, labId, itemType, batch: batchName, month, session: req.academicSession,
+      });
+      const submission = snapshotMonthlyAttendance({ summary, scope });
+      const update = {
+        $set: submission,
+      };
+      if (priorRejectedSubmission) update.$unset = { reviewedBy: 1, reviewedAt: 1 };
+      const saved = await AttendanceSubmission.findByIdAndUpdate(lockedSubmission._id, update, {
+        new: true,
+        runValidators: true,
+      });
+      return res.status(priorRejectedSubmission ? 200 : 201).json({
+        success: true,
+        message: 'Monthly attendance sent to admin for approval.',
+        data: { submission: saved },
+      });
+    } catch (error) {
+      if (priorRejectedSubmission) {
+        await AttendanceSubmission.findByIdAndUpdate(priorRejectedSubmission._id, {
+          $set: {
+            status: 'rejected',
+            submittedAt: priorRejectedSubmission.submittedAt,
+            reviewRemark: priorRejectedSubmission.reviewRemark,
+          },
+        }, { runValidators: true });
+      } else {
+        await AttendanceSubmission.findByIdAndDelete(lockedSubmission._id);
+      }
+      throw error;
+    }
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ success: false, message: 'This month was submitted already.' });
+    }
+    return res.status(err.status || 500).json({ success: false, message: err.message });
   }
 };
 
@@ -1180,9 +1355,9 @@ exports.publishMonthlyAttendanceNotice = async (req, res) => {
     let attachments = [];
 
     if (type === 'detention') {
-      const detainedStudents = summary.rows.filter(row => row.attendancePercentage < 75);
+      const detainedStudents = summary.rows.filter(row => row.attendancePercentage < attendanceConfig.DETENTION_THRESHOLD_PERCENT);
       if (detainedStudents.length === 0) {
-        return res.status(400).json({ success: false, message: 'No students have attendance below 75% for this month. No detention notice required.' });
+        return res.status(400).json({ success: false, message: `No students have attendance below ${attendanceConfig.DETENTION_THRESHOLD_PERCENT}% for this month. No detention notice required.` });
       }
 
       // Generate the detention-only sheet (contains only detained students)
@@ -1196,7 +1371,7 @@ exports.publishMonthlyAttendanceNotice = async (req, res) => {
         `📋 DETENTION NOTICE — ${summary.subject.code} (${summary.subject.name})${batchLabel}`,
         `Month: ${month}`,
         '------------------------------------------------------------------',
-        'The detention list of students whose overall attendance has fallen below the required 75% threshold has been published.',
+        `The detention list of students whose overall attendance has fallen below the required ${attendanceConfig.DETENTION_THRESHOLD_PERCENT}% threshold has been published.`,
         '',
         'Please refer to the attached Excel sheet to view the list of detained students and their detailed day-wise attendance log.',
         '',
