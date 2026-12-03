@@ -8,12 +8,22 @@ const importUpload = require('../middleware/importUpload');
 const upload = require('../middleware/upload');
 const hodSignatureUpload = require('../middleware/hodSignatureUpload');
 const hodSignatureCtrl = require('../controllers/hodSignatureController');
+const departmentCtrl = require('../controllers/departmentController');
+const attendanceCtrl = require('../controllers/adminAttendanceController');
 
 router.use(authenticate);
 
+router.get('/departments', authorize('admin'), departmentCtrl.listAllDepartments);
+router.post('/departments', authorize('admin'), departmentCtrl.createDepartment);
+router.delete('/departments/:code', authorize('admin'), departmentCtrl.deleteDepartment);
+router.patch('/departments/:code/restore', authorize('admin'), departmentCtrl.restoreDepartment);
 router.get('/hod-signatures', authorize('admin'), hodSignatureCtrl.listSignatures);
 router.put('/hod-signatures/:department', authorize('admin'), hodSignatureUpload.single('signature'), hodSignatureCtrl.uploadSignature);
 router.delete('/hod-signatures/:department', authorize('admin'), hodSignatureCtrl.deleteSignature);
+router.get('/attendance/report', authorize('admin'), attendanceCtrl.getReport);
+router.get('/attendance/export', authorize('admin'), attendanceCtrl.exportReport);
+router.patch('/attendance/submissions/review', authorize('admin'), attendanceCtrl.reviewSubmission);
+router.post('/attendance/detention/publish', authorize('admin'), attendanceCtrl.publishDetention);
 
 // Allow faculty to read students (for marks upload)
 router.get('/students/export', authorize('admin'), ctrl.exportStudents);

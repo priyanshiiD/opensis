@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 import { ClipboardList, TrendingUp, TrendingDown, FlaskConical, BookOpen } from 'lucide-react';
+import attendanceConfig from '../../../../shared/attendanceConfig.json';
 
-const pctOf = (entry) => (entry.total ? Math.round((entry.present / entry.total) * 100) : 0);
+const pctOf = (entry) => (entry.total ? Number(((entry.present / entry.total) * 100).toFixed(2)) : 0);
 
 const pctColor = (pct) => (
-  pct >= 75
+  pct >= attendanceConfig.DETENTION_THRESHOLD_PERCENT
     ? { text: 'text-green-600', bar: 'bg-green-500' }
     : pct >= 60
       ? { text: 'text-amber-600', bar: 'bg-amber-500' }
@@ -28,12 +29,10 @@ function SummaryCard({ title, summary }) {
           {pct >= 75 ? <TrendingUp className="w-6 h-6" /> : <TrendingDown className="w-6 h-6" />}
         </div>
       </div>
-      {summary.total > 0 && pct < 75 && (
+      {summary.total > 0 && pct < attendanceConfig.DETENTION_THRESHOLD_PERCENT && (
         <div className={`mt-3 p-3 rounded-lg border ${pct < 60 ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
           <p className={`text-xs font-semibold ${pct < 60 ? 'text-red-600' : 'text-amber-700'}`}>
-            {pct < 60
-              ? '❌ You are detained due to low attendance. You will not be allowed to appear in exams.'
-              : `⚠️ Your attendance is below 75% (${pct}%). Please improve and maintain your attendance to avoid detention.`}
+            {`Combined ${title.toLowerCase()} attendance is below ${attendanceConfig.DETENTION_THRESHOLD_PERCENT}%. Check the subject-wise list for detention status.`}
           </p>
         </div>
       )}
@@ -58,7 +57,14 @@ function SubjectList({ items, emptyText }) {
           <div key={`${a.itemType || 'class'}:${a.subject?._id}`} className="card">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h3 className="font-semibold text-slate-800">{a.subject?.name}</h3>
+                <h3 className="font-semibold text-slate-800">
+                  {a.subject?.name}
+                  {a.total > 0 && pct < attendanceConfig.DETENTION_THRESHOLD_PERCENT && (
+                    <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                      Detained
+                    </span>
+                  )}
+                </h3>
                 <p className="text-xs text-slate-500">
                   {a.itemType === 'lab' ? 'LAB' : 'CLASS'} · {a.subject?.code}
                   {a.batch ? ` · Batch ${a.batch}` : ''}

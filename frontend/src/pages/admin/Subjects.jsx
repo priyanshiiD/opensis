@@ -7,11 +7,11 @@ import {
 } from 'lucide-react';
 import academicConfig from '../../../../shared/academicConfig.json';
 import { departmentMatches, getDepartmentLabel } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 import SubjectImportModal from './SubjectImportModal';
 import { resolveAssetUrl, resolveAssetDownloadUrl } from '../../utils/assetUrl';
 import { validateSubjectCode, getSubjectCodePrefix, getYearForSemester } from '../../utils/subjectCode';
 
-const BRANCHES       = academicConfig.DEPARTMENTS;
 const SESSIONS       = academicConfig.ACADEMIC_YEARS;
 const SEMESTERS_BY_YEAR = academicConfig.SEMESTERS_BY_YEAR; // { "1":[1,2], "2":[3,4], ... }
 const YEARS          = [1, 2, 3, 4];
@@ -49,7 +49,7 @@ const emptyForm = (kind, session, branch, semester) => ({
   electiveOptions: '',
   isCommon: false,
   session:  session  || DEFAULT_SESSION,
-  branch:   branch   || BRANCHES[0],
+  branch:   branch   || '',
   semester: semester || 1,
   ...defaultMarks(kind === 'lab'),
 });
@@ -500,7 +500,7 @@ const SemesterSection = ({ sem, subjects, labs, onAdd, onEdit, onDelete, onViewS
 };
 
 // ─── CopySchemeModal ─────────────────────────────────────────────────────────
-const CopySchemeModal = ({ onClose, onDone }) => {
+const CopySchemeModal = ({ departments, onClose, onDone }) => {
   const [form, setForm] = useState({
     fromSession: SESSIONS[0],
     toSession: SESSIONS[1] || SESSIONS[0],
@@ -556,7 +556,7 @@ const CopySchemeModal = ({ onClose, onDone }) => {
               <label className="label">Department <span className="font-normal text-slate-400">(optional)</span></label>
               <select className="input" value={form.branch} onChange={e => set('branch', e.target.value)}>
                 <option value="">All Departments</option>
-                {BRANCHES.map(b => <option key={b} value={b}>{getDepartmentLabel(b)}</option>)}
+                {departments.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </div>
             <div>
@@ -740,6 +740,7 @@ const CommonImportModal = ({ session, branch, semester, existingCodes, onClose, 
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
 export default function AdminSubjects() {
+  const { departmentOptions } = useDepartments();
   const [session, setSession]   = useState(localStorage.getItem('erp_academic_session') || DEFAULT_SESSION);
   const [branch,  setBranch]    = useState('');
   const [items,   setItems]     = useState({ subjects: [], labs: [] });
@@ -929,7 +930,7 @@ export default function AdminSubjects() {
             <label className="label">Department *</label>
             <select className="input w-auto min-w-[200px]" value={branch} onChange={e => setBranch(e.target.value)}>
               <option value="">— Select Department —</option>
-              {BRANCHES.map(b => <option key={b} value={b}>{getDepartmentLabel(b)}</option>)}
+              {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </div>
           {branch && (
@@ -1010,6 +1011,7 @@ export default function AdminSubjects() {
       {/* Copy scheme modal */}
       {copyOpen && (
         <CopySchemeModal
+          departments={departmentOptions}
           onClose={() => setCopyOpen(false)}
           onDone={(toSession) => {
             setCopyOpen(false);

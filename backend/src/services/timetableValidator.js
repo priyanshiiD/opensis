@@ -10,6 +10,7 @@ const Room = require('../models/Room');
 const slotConfig = require('../../../shared/timetableSlots.json');
 const academicConfig = require('../../../shared/academicConfig.json');
 const roomConfig = require('../../../shared/roomConfig.json');
+const { departmentLabel, isDepartmentActive } = require('../utils/departments');
 
 const getId = value => (value?._id || value)?.toString();
 
@@ -21,7 +22,7 @@ const withoutExcludedEntry = (excludeId) => {
 const describeSection = entry => {
   const section = entry.section || {};
   if (!section.sectionName) return `section ${getId(section) || 'unknown'}`;
-  const department = academicConfig.DEPARTMENT_LABELS[section.department] || section.department || 'Unknown department';
+  const department = departmentLabel(section.department) || 'Unknown department';
   const year = Number(section.year);
   const yearLabel = year === 1 ? '1st' : year === 2 ? '2nd' : year === 3 ? '3rd' : year === 4 ? '4th' : `${year}th`;
   return `${department}, ${yearLabel} Year, Sem ${entry.semester || '—'}, Section ${section.sectionName}${entry.batch ? `, Batch ${entry.batch}` : ''}`;
@@ -193,7 +194,7 @@ async function validateEntry(data, excludeId = null) {
   if (room && (!roomConfig.BUILDINGS.includes(room.building) || !roomConfig.ROOMS_BY_BUILDING[room.building]?.includes(room.roomNo))) {
     addError('Room error: the selected building and room number are not configured.', true);
   }
-  if (section && !academicConfig.DEPARTMENTS.includes(section.department)) {
+  if (section && !isDepartmentActive(section.department)) {
     addError('Academic validation error: department is not allowed.', true);
   }
   if (section && !academicConfig.YEARS.includes(Number(section.year))) {

@@ -1,4 +1,4 @@
-﻿const mongoose = require('mongoose');
+const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Student = require('../models/Student');
@@ -33,13 +33,14 @@ const FacultyTeachingAssignment = require('../models/FacultyTeachingAssignment')
 const FeedbackConfig = require('../models/FeedbackConfig');
 const { feedbackConfigKey, resolveFeedbackConfig } = require('../utils/feedbackConfig');
 const StudentAcademicHistory = require('../models/StudentAcademicHistory');
-const academicConfig = require('../../../shared/academicConfig.json');
 const { buildAdmitCardPayload, serializeAdmitCard } = require('../services/admitCard');
 const { resolveStudentSection } = require('../utils/sectionResolver');
 const {
   normalizeDepartment,
   departmentValues,
   departmentMatches,
+  isDepartmentActive,
+  refreshDepartmentDirectory,
 } = require('../utils/departments');
 const {
   termForSemester,
@@ -982,8 +983,7 @@ exports.bulkUploadStudents = async (req, res) => {
       });
     }
 
-    const allowedBranches = (academicConfig.DEPARTMENTS || []).map((dept) => String(dept).toUpperCase());
-    if (!allowedBranches.includes(branch)) {
+    if (!isDepartmentActive(branch)) {
       return res.status(400).json({ success: false, message: `Invalid branch ${branch}` });
     }
 
@@ -1668,9 +1668,10 @@ exports.copyYearOneToAllBranches = async (req, res) => {
     const session = normalizeSessionValue(req.body.session) || normalizeSessionValue(req.academicSession);
     if (!session) return res.status(400).json({ success: false, message: 'Session is required' });
 
-    // Use the top-level academicConfig (required at line 30) â€” correct path, correct key
-    const allBranches = (academicConfig.DEPARTMENTS || []).map(b => b.toUpperCase()).filter(Boolean);
-    if (!allBranches.length) return res.status(400).json({ success: false, message: 'No departments configured in academicConfig.json' });
+    const allBranches = (await refreshDepartmentDirectory())
+      .filter(department => department.isActive !== false)
+      .map(department => department.code);
+    if (!allBranches.length) return res.status(400).json({ success: false, message: 'No departments are configured.' });
 
     // Fetch source: all common Year-1 subjects (sem 1 or 2, isCommon=true)
     const [commonSubjects, commonLabs] = await Promise.all([

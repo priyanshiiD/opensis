@@ -8,14 +8,9 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AdminSubjectReviewModal from './AdminSubjectReviewModal';
-import { DEPARTMENT_OPTIONS } from '../../constants/departments';
 import { useAuth } from '../../context/AuthContext';
+import { useDepartments } from '../../context/DepartmentContext';
 import academicConfig from '../../../../shared/academicConfig.json';
-
-const BRANCH_OPTIONS = [
-  { value: '', label: 'All Departments' },
-  ...DEPARTMENT_OPTIONS,
-];
 
 const SEMESTERS_BY_TERM = {
   'july-december': [1, 3, 5, 7],
@@ -149,6 +144,8 @@ function ConfirmationDialog({ isOpen, title, description, details, confirmText, 
 
 export default function AdminResults() {
   const { selectedTerm } = useAuth();
+  const { departmentOptions } = useDepartments();
+  const branchOptions = [{ value: '', label: 'All Departments' }, ...departmentOptions];
   const [tab, setTab] = useState('status');
   
   // Shared Filters
@@ -586,7 +583,7 @@ export default function AdminResults() {
     return { total, passed, failed, avgSgpa, highestSgpa };
   }, [resultsData]);
 
-  const currentBranchLabel = BRANCH_OPTIONS.find(b => b.value === branch)?.label || (branch || 'All Branches');
+  const currentBranchLabel = branchOptions.find(b => b.value === branch)?.label || (branch || 'All Branches');
 
   const handleSortToggle = (field) => {
     if (sortField === field) {
@@ -645,7 +642,7 @@ export default function AdminResults() {
               title="Department / Branch"
               aria-label="Department / Branch"
             >
-              {BRANCH_OPTIONS.map(b => (
+              {branchOptions.map(b => (
                 <option key={b.value} value={b.value}>{b.label}</option>
               ))}
             </select>

@@ -4,13 +4,15 @@ import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft, BookOpen, FlaskConical } from 'lucide-react';
 import { isValidPhone, PHONE_ERROR_MESSAGE } from '../../utils/phoneValidation';
-import { DEPARTMENT_OPTIONS, getDepartmentLabel, getDepartmentValue } from '../../constants/departments';
+import { getDepartmentLabel, getDepartmentValue } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 import {
   FACULTY_DESIGNATION_OPTIONS,
   FACULTY_QUALIFICATION_OPTIONS,
 } from '../../constants/facultyProfessional';
 
 export default function EditFaculty() {
+  const { departmentOptions } = useDepartments();
   const { id } = useParams();
   const navigate = useNavigate();
   const [form, setForm] = useState(null);
@@ -288,7 +290,7 @@ export default function EditFaculty() {
             <div>
               <label className="label">Department *</label>
               <select className="input" value={form.department} onChange={e => set('department', e.target.value)}>
-                {DEPARTMENT_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </div>
             <div>

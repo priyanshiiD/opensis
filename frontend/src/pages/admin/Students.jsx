@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { Search, ChevronLeft, ChevronRight, Pencil, Trash2, X, Download } from 'lucide-react';
-import { DEPARTMENT_OPTIONS, getDepartmentLabel } from '../../constants/departments';
+import { getDepartmentLabel } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 
 const SESSION_OPTIONS = Array.from({ length: 4 }, (_, index) => {
   const startYear = new Date().getFullYear() - index;
@@ -80,6 +81,7 @@ function BackfillConfirmModal({ onConfirm, onCancel, loading }) {
 }
 
 export default function AdminStudents() {
+  const { departmentOptions } = useDepartments();
   const [students, setStudents] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -305,7 +307,7 @@ export default function AdminStudents() {
           </select>
           <select className="input w-auto" value={branch} onChange={e => handleBranchChange(e.target.value)} disabled={!year}>
             <option value="">All Departments</option>
-            {DEPARTMENT_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
           <select className="input w-auto" value={semester} onChange={e => handleSemesterChange(e.target.value)} disabled={!year}>
             <option value="">All Semesters</option>

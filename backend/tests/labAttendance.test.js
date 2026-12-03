@@ -11,7 +11,11 @@ jest.mock('fs', () => {
   const actual = jest.requireActual('fs');
   return {
     ...actual,
-    promises: { ...actual.promises, mkdir: jest.fn(async () => undefined) },
+    promises: {
+      ...actual.promises,
+      mkdir: jest.fn(async () => undefined),
+      writeFile: jest.fn(async () => undefined),
+    },
   };
 });
 
@@ -40,6 +44,7 @@ jest.mock('exceljs', () => {
       this.xlsx = {
         write: jest.fn(async () => undefined),
         writeFile: jest.fn(async () => undefined),
+        writeBuffer: jest.fn(async () => Buffer.from('mock attendance workbook')),
       };
     }
 
@@ -64,6 +69,13 @@ jest.mock('../src/models/Attendance', () => ({
   create: jest.fn(),
   updateMany: jest.fn(),
 }));
+jest.mock('../src/models/AttendanceSubmission', () => ({
+  findOne: jest.fn(),
+  findByIdAndUpdate: jest.fn(),
+  findByIdAndDelete: jest.fn(),
+  create: jest.fn(),
+}));
+jest.mock('../src/models/FileAsset', () => ({ findOneAndUpdate: jest.fn().mockResolvedValue(null) }));
 jest.mock('../src/models/Notice', () => ({ create: jest.fn(), find: jest.fn(), updateMany: jest.fn() }));
 jest.mock('../src/models/Student', () => ({ find: jest.fn(), findOne: jest.fn(), findById: jest.fn() }));
 jest.mock('../src/models/LabBatch', () => ({ findOne: jest.fn(), find: jest.fn() }));
@@ -80,12 +92,14 @@ const Faculty = require('../src/models/Faculty');
 const Subject = require('../src/models/Subject');
 const Lab = require('../src/models/Lab');
 const Attendance = require('../src/models/Attendance');
+const AttendanceSubmission = require('../src/models/AttendanceSubmission');
 const Notice = require('../src/models/Notice');
 const Student = require('../src/models/Student');
 const LabBatch = require('../src/models/LabBatch');
 const FacultyTeachingAssignment = require('../src/models/FacultyTeachingAssignment');
 const StudentAcademicHistory = require('../src/models/StudentAcademicHistory');
 const facultyController = require('../src/controllers/facultyController');
+const fs = require('fs');
 
 const makeQuery = (value) => {
   const query = {
@@ -146,6 +160,13 @@ const req = (overrides = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  AttendanceSubmission.findOne.mockReturnValue(makeQuery(null));
+  AttendanceSubmission.create.mockImplementation(async payload => ({ _id: 'submission-new', ...payload }));
+  AttendanceSubmission.findByIdAndUpdate.mockImplementation(async (id, update) => ({
+    _id: id,
+    ...update.$set,
+  }));
+  AttendanceSubmission.findByIdAndDelete.mockResolvedValue({});
 
   Faculty.findOne.mockReturnValue(makeQuery(faculty));
   Lab.findById.mockImplementation((id) => makeQuery(String(id) === LAB_ID ? lab : null));
@@ -173,6 +194,25 @@ beforeEach(() => {
 });
 
 describe('faculty lab batch attendance', () => {
+  test('rejects daily attendance dated after today', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const futureDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    const res = createRes();
+    await facultyController.markAttendance(req({
+      body: {
+        subjectId: subject._id,
+        itemType: 'class',
+        date: futureDate,
+        records: [{ studentId: STUDENT_A, status: 'present' }],
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/future date/i);
+    expect(Attendance.create).not.toHaveBeenCalled();
+  });
+
   test('rejects lab attendance when no batch is selected', async () => {
     const res = createRes();
     await facultyController.markAttendance(req({
@@ -262,6 +302,126 @@ describe('faculty lab batch attendance', () => {
         { studentId: STUDENT_B, status: 'absent' },
       ],
     }));
+  });
+
+  test('locks lab attendance for a month after submission until admin rejection', async () => {
+    AttendanceSubmission.findOne.mockReturnValue(makeQuery({ status: 'pending' }));
+    const res = createRes();
+    await facultyController.markAttendance(req({
+      body: {
+        labId: LAB_ID,
+        itemType: 'lab',
+        batch: 'A1',
+        date: '2025-09-01',
+        records: [{ studentId: STUDENT_A, status: 'present' }],
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.message).toMatch(/locked until an admin rejects/i);
+    expect(Attendance.create).not.toHaveBeenCalled();
+  });
+
+  test('faculty can submit a month with no classes so the admin can review it as zero attendance', async () => {
+    const res = createRes();
+    await facultyController.submitMonthlyAttendance(req({
+      body: {
+        subjectId: subject._id,
+        itemType: 'class',
+        month: '2025-09',
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data.submission).toMatchObject({
+      status: 'pending',
+      itemCode: subject.code,
+      sessionDates: [],
+      students: [],
+    });
+  });
+
+  test('faculty can resubmit a rejected month after making corrections', async () => {
+    AttendanceSubmission.findOne.mockReturnValue(makeQuery({ _id: 'submission-1', status: 'rejected' }));
+    AttendanceSubmission.findByIdAndUpdate.mockResolvedValue({ _id: 'submission-1', status: 'pending' });
+    const res = createRes();
+    await facultyController.submitMonthlyAttendance(req({
+      body: {
+        subjectId: subject._id,
+        itemType: 'class',
+        month: '2025-09',
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(AttendanceSubmission.findByIdAndUpdate).toHaveBeenLastCalledWith(
+      'submission-1',
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'pending' }),
+        $unset: { reviewedBy: 1, reviewedAt: 1 },
+      }),
+      expect.objectContaining({ new: true, runValidators: true }),
+    );
+  });
+
+  test('locks attendance during snapshot creation and removes the placeholder if snapshot creation fails', async () => {
+    Attendance.find.mockReturnValueOnce({
+      sort: jest.fn(() => ({
+        lean: jest.fn().mockRejectedValue(new Error('attendance read failed')),
+      })),
+    });
+    const res = createRes();
+    await facultyController.submitMonthlyAttendance(req({
+      body: {
+        subjectId: subject._id,
+        itemType: 'class',
+        month: '2025-09',
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(500);
+    expect(AttendanceSubmission.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'preparing' }));
+    expect(AttendanceSubmission.create.mock.invocationCallOrder[0])
+      .toBeLessThan(Attendance.find.mock.invocationCallOrder[0]);
+    expect(AttendanceSubmission.findByIdAndDelete).toHaveBeenCalledWith('submission-new');
+  });
+
+  test('restores a rejected submission if corrected snapshot creation fails', async () => {
+    const rejectedSubmission = {
+      _id: 'submission-rejected',
+      status: 'rejected',
+      submittedAt: new Date('2025-09-01'),
+      reviewedBy: 'admin-1',
+      reviewedAt: new Date('2025-09-10'),
+      reviewRemark: 'Correct the marked dates',
+    };
+    AttendanceSubmission.findOne.mockReturnValue(makeQuery(rejectedSubmission));
+    Attendance.find.mockReturnValueOnce({
+      sort: jest.fn(() => ({
+        lean: jest.fn().mockRejectedValue(new Error('attendance read failed')),
+      })),
+    });
+    const res = createRes();
+    await facultyController.submitMonthlyAttendance(req({
+      body: {
+        subjectId: subject._id,
+        itemType: 'class',
+        month: '2025-09',
+      },
+    }), res);
+
+    expect(res.statusCode).toBe(500);
+    expect(AttendanceSubmission.findByIdAndUpdate).toHaveBeenLastCalledWith(
+      'submission-rejected',
+      { $set: expect.objectContaining({
+        status: 'rejected',
+        submittedAt: rejectedSubmission.submittedAt,
+        reviewRemark: 'Correct the marked dates',
+      }) },
+      { runValidators: true },
+    );
+    expect(AttendanceSubmission.findByIdAndUpdate.mock.calls[0][1].$set.status).toBe('preparing');
+    expect(AttendanceSubmission.findByIdAndDelete).not.toHaveBeenCalled();
   });
 
   test('keeps theory class attendance free of any batch field', async () => {
@@ -372,6 +532,24 @@ describe('faculty lab batch attendance', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.body.message).toMatch(/select a batch/i);
+  });
+
+  test('rejects a bulk attendance upload dated after today', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const futureDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    const unlinkSpy = jest.spyOn(fs, 'unlinkSync').mockImplementation(() => undefined);
+    const res = createRes();
+    await facultyController.bulkUploadAttendance(req({
+      file: { path: 'sheet.xlsx' },
+      body: { subjectId: subject._id, itemType: 'class', date: futureDate },
+    }), res);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/future date/i);
+    expect(unlinkSpy).toHaveBeenCalledWith('sheet.xlsx');
+    expect(Attendance.create).not.toHaveBeenCalled();
+    unlinkSpy.mockRestore();
   });
 
   test('rejects a bulk upload for an unknown lab', async () => {

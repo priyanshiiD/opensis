@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, FileText, Search, Trash2, XCircle } from 'lucide-react';
 import academicConfig from '../../../../shared/academicConfig.json';
 import { useAuth } from '../../context/AuthContext';
+import { useDepartments } from '../../context/DepartmentContext';
 
 const currentSession = () => {
   const now = new Date();
@@ -20,6 +21,7 @@ const SEMESTERS_BY_TERM = {
 
 export default function AdminAdmitCards() {
   const { selectedSession, selectedTerm } = useAuth();
+  const { departmentOptions } = useDepartments();
   const [filters, setFilters] = useState({
     session: selectedSession || currentSession(),
     term: selectedTerm || currentTerm(),
@@ -134,8 +136,8 @@ export default function AdminAdmitCards() {
             <label className="label">Department</label>
             <select className="input" value={filters.branch} onChange={e => set('branch', e.target.value)}>
               <option value="">All Departments</option>
-              {academicConfig.DEPARTMENTS.map(department => (
-                <option key={department} value={department}>{academicConfig.DEPARTMENT_LABELS[department] || department}</option>
+              {departmentOptions.map(department => (
+                <option key={department.value} value={department.value}>{department.label}</option>
               ))}
             </select>
           </div>

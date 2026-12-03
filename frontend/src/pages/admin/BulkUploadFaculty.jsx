@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Upload, CheckCircle, AlertCircle, X, Download, FileSpreadsheet, Check, Info } from 'lucide-react';
-import { DEPARTMENT_OPTIONS, getDepartmentLabel } from '../../constants/departments';
+import { getDepartmentLabel } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 
 export default function BulkUploadFaculty() {
+  const { departmentOptions } = useDepartments();
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -94,7 +96,7 @@ export default function BulkUploadFaculty() {
                 id="faculty-department" className="input"
               >
                 <option value="">Choose department</option>
-                {DEPARTMENT_OPTIONS.map((item) => (
+                {departmentOptions.map((item) => (
                   <option key={item.value} value={item.value}>{item.label}</option>
                 ))}
               </select>

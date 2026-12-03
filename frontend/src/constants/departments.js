@@ -7,19 +7,31 @@ const normalizeKey = (value) => String(value || '')
   .replace(/\s+/g, ' ');
 
 const departmentLookup = new Map();
+const departmentLabels = new Map();
+export const DEPARTMENT_OPTIONS = [];
 
-(academicConfig.DEPARTMENTS || []).forEach((value) => {
-  const label = academicConfig.DEPARTMENT_LABELS?.[value] || value;
-  const aliases = academicConfig.DEPARTMENT_ALIASES?.[value] || [];
-  [value, label, ...aliases].forEach((alias) => {
-    departmentLookup.set(normalizeKey(alias), value);
+export const setDepartmentDirectory = (departments) => {
+  departmentLookup.clear();
+  departmentLabels.clear();
+  DEPARTMENT_OPTIONS.splice(0, DEPARTMENT_OPTIONS.length);
+  (departments || []).forEach((department) => {
+    const value = String(department.code || department.value || '').trim().toUpperCase();
+    if (!value) return;
+    const label = String(department.name || value).trim();
+    const aliases = department.aliases || [];
+    [value, label, ...aliases].forEach((alias) => {
+      departmentLookup.set(normalizeKey(alias), value);
+    });
+    departmentLabels.set(value, label);
+    DEPARTMENT_OPTIONS.push({ value, label });
   });
-});
+};
 
-export const DEPARTMENT_OPTIONS = (academicConfig.DEPARTMENTS || []).map((value) => ({
-  value,
-  label: academicConfig.DEPARTMENT_LABELS?.[value] || value,
-}));
+setDepartmentDirectory((academicConfig.DEPARTMENTS || []).map((value) => ({
+  code: value,
+  name: academicConfig.DEPARTMENT_LABELS?.[value] || value,
+  aliases: academicConfig.DEPARTMENT_ALIASES?.[value] || [],
+})));
 
 export const getDepartmentValue = (value) => {
   const normalized = normalizeKey(value);
@@ -29,7 +41,7 @@ export const getDepartmentValue = (value) => {
 
 export const getDepartmentLabel = (value) => {
   const canonical = getDepartmentValue(value);
-  return academicConfig.DEPARTMENT_LABELS?.[canonical] || canonical || '';
+  return departmentLabels.get(canonical) || canonical || '';
 };
 
 export const departmentMatches = (left, right) => {

@@ -4,6 +4,11 @@ import { useAuth } from '../../context/AuthContext';
 import { CalendarDays, Check, Download, FileSpreadsheet, Save, Send, Upload, Users, X, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+const getLocalToday = () => {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+};
+
 export default function FacultyAttendance() {
   const { selectedSession, selectedTerm } = useAuth();
   const [subjects, setSubjects] = useState([]);
@@ -11,8 +16,8 @@ export default function FacultyAttendance() {
   const [batches, setBatches] = useState([]);
   const [selectedBatch, setSelectedBatch] = useState('');
   const [loadingBatches, setLoadingBatches] = useState(false);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [date, setDate] = useState(getLocalToday);
+  const [month, setMonth] = useState(() => getLocalToday().slice(0, 7));
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState([]);
   const [tab, setTab] = useState('mark');
@@ -23,6 +28,7 @@ export default function FacultyAttendance() {
   const [loadingMonthly, setLoadingMonthly] = useState(false);
   const [loadingDetention, setLoadingDetention] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [submittingToAdmin, setSubmittingToAdmin] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,6 +46,7 @@ export default function FacultyAttendance() {
   const selectedSubjectObj = subjects.find(s => s._id === selectedSubject);
   const selectedItemType = selectedSubjectObj?.itemType || 'class';
   const isLab = selectedItemType === 'lab';
+  const todayDate = getLocalToday();
   const batchParam = isLab && selectedBatch ? `&batch=${encodeURIComponent(selectedBatch)}` : '';
   const attendanceParams = (extra = '') => `${isLab ? 'labId' : 'subjectId'}=${encodeURIComponent(selectedSubject)}&itemType=${selectedItemType}${batchParam}${extra}`;
 
@@ -66,6 +73,7 @@ export default function FacultyAttendance() {
   };
 
   const loadStudents = async () => {
+    if (date > getLocalToday()) return toast.error('Attendance cannot be marked for a future date.');
     if (!selectedSubjectObj) return toast.error('Select a class or lab first');
     if (isLab && !selectedBatch) return toast.error('Select a batch for this lab');
     try {
@@ -269,6 +277,26 @@ export default function FacultyAttendance() {
     }
   };
 
+  const submitMonthlyAttendance = async () => {
+    if (!selectedSubject || !month) return toast.error('Select class/lab and month');
+    if (isLab && !selectedBatch) return toast.error('Select a batch for this lab');
+    setSubmittingToAdmin(true);
+    try {
+      await api.post('/faculty/attendance/monthly-submit', {
+        [isLab ? 'labId' : 'subjectId']: selectedSubject,
+        itemType: selectedItemType,
+        ...(isLab ? { batch: selectedBatch } : {}),
+        month,
+      });
+      toast.success('Monthly attendance sent to admin for approval');
+      await loadMonthlySummary();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to submit attendance to admin');
+    } finally {
+      setSubmittingToAdmin(false);
+    }
+  };
+
   return (
     <div>
       <div className="mb-6">
@@ -316,7 +344,7 @@ export default function FacultyAttendance() {
             <>
               <div>
                 <label className="label">Date</label>
-                <input type="date" className="input" value={date} onChange={e => setDate(e.target.value)} />
+                <input type="date" className="input" value={date} max={todayDate} onChange={e => setDate(e.target.value)} />
               </div>
               <div className="flex items-end">
                 <button onClick={loadStudents} className="btn-primary w-full">
@@ -436,6 +464,14 @@ export default function FacultyAttendance() {
               <button onClick={() => publishMonthlyNotice('detention')} disabled={publishing || !monthlySummary} className="btn-primary text-sm flex items-center gap-2 disabled:opacity-50 bg-red-600 hover:bg-red-700 border-red-600 hover:border-red-700 shadow-sm">
                 <AlertTriangle className="w-4 h-4" /> {publishing ? 'Publishing...' : 'Publish Detention List'}
               </button>
+              <button
+                onClick={submitMonthlyAttendance}
+                disabled={submittingToAdmin || !monthlySummary || ['preparing', 'pending', 'approved'].includes(monthlySummary.submission?.status)}
+                className="btn-primary text-sm flex items-center gap-2 disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {submittingToAdmin || monthlySummary?.submission?.status === 'preparing' ? 'Preparing report...' : monthlySummary?.submission?.status === 'rejected' ? 'Resubmit to Admin' : 'Submit to Admin'}
+              </button>
             </div>
           </div>
 
@@ -445,6 +481,25 @@ export default function FacultyAttendance() {
             </div>
           ) : monthlySummary ? (
             <>
+            <div className={`card flex flex-wrap items-center justify-between gap-2 ${monthlySummary.submission?.status === 'rejected' ? 'border-red-200 bg-red-50' : 'border-slate-200'}`}>
+              <div>
+                <p className="font-semibold text-slate-800">
+                  Admin review: {{
+                    preparing: 'Preparing report...',
+                    pending: 'Waiting for admin review',
+                    approved: 'Approved',
+                    rejected: 'Correction requested',
+                    'not-submitted': 'Not submitted',
+                  }[monthlySummary.submission?.status] || monthlySummary.submission?.status}
+                </p>
+                {monthlySummary.submission?.status === 'rejected' && monthlySummary.submission.reviewRemark && (
+                  <p className="mt-1 text-sm text-red-700">Correction requested: {monthlySummary.submission.reviewRemark}</p>
+                )}
+              </div>
+              {['preparing', 'pending', 'approved'].includes(monthlySummary.submission?.status) && (
+                <p className="text-sm text-slate-600">Attendance for this month is locked until an admin rejects it.</p>
+              )}
+            </div>
             <div className="card border-amber-200 bg-amber-50/40">
               <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
                 <div>

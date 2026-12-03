@@ -412,6 +412,47 @@ exports.downloadMyPdf = async (req, res) => {
   }
 };
 
+exports.downloadAdminPdf = async (req, res) => {
+  try {
+    const { section: sectionId, academicYear, semester, term } = req.query;
+    const selectedSemester = Number(semester);
+    if (
+      !mongoose.isValidObjectId(sectionId)
+      || !String(academicYear || '').trim()
+      || !Number.isInteger(selectedSemester)
+      || selectedSemester < 1
+      || selectedSemester > 8
+      || !['july-december', 'january-june'].includes(term)
+    ) {
+      return res.status(400).json({ success: false, message: 'Valid section, academic year, semester and term filters are required' });
+    }
+
+    const section = await Section.findById(sectionId).select('department year sectionName').lean();
+    if (!section) return res.status(404).json({ success: false, message: 'Section not found' });
+
+    const entries = await populateEntry(TimetableEntry.find({
+      section: sectionId,
+      academicYear: String(academicYear).trim(),
+      semester: selectedSemester,
+    }).sort({ day: 1, startSlot: 1 })).lean();
+    const department = section.department;
+    const filename = `Timetable_${cleanFilenamePart(section.department)}_${cleanFilenamePart(section.sectionName)}_${cleanFilenamePart(academicYear)}_Sem${selectedSemester}.pdf`;
+
+    await createTimetablePdf(res, {
+      entries: await addFacultyNames(entries),
+      role: 'admin',
+      section,
+      academicYear: String(academicYear).trim(),
+      semester: selectedSemester,
+      term,
+      department,
+      filename,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.getFilteredEntries = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.query.section)) {
