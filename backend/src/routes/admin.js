@@ -8,9 +8,14 @@ const importUpload = require('../middleware/importUpload');
 const upload = require('../middleware/upload');
 const hodSignatureUpload = require('../middleware/hodSignatureUpload');
 const hodSignatureCtrl = require('../controllers/hodSignatureController');
+const departmentCtrl = require('../controllers/departmentController');
 
 router.use(authenticate);
 
+router.get('/departments', authorize('admin'), departmentCtrl.listAllDepartments);
+router.post('/departments', authorize('admin'), departmentCtrl.createDepartment);
+router.delete('/departments/:code', authorize('admin'), departmentCtrl.deleteDepartment);
+router.patch('/departments/:code/restore', authorize('admin'), departmentCtrl.restoreDepartment);
 router.get('/hod-signatures', authorize('admin'), hodSignatureCtrl.listSignatures);
 router.put('/hod-signatures/:department', authorize('admin'), hodSignatureUpload.single('signature'), hodSignatureCtrl.uploadSignature);
 router.delete('/hod-signatures/:department', authorize('admin'), hodSignatureCtrl.deleteSignature);

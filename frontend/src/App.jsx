@@ -2,12 +2,13 @@ import React from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./context/AuthContext";
+import { DepartmentProvider } from "./context/DepartmentContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/Layout";
 
 // Icons for nav
 import {
-  LayoutDashboard, Users, UserCheck, BookOpen, Bell, Calendar,
+  LayoutDashboard, Users, UserCheck, BookOpen, Bell, Calendar, Building2,
   GraduationCap, User, ClipboardList, FileText,
   MessageSquare, BarChart3, AlertCircle
 } from "lucide-react";
@@ -20,6 +21,7 @@ import NotFound from "./pages/NotFound";
 
 // Admin pages
 import AdminDashboard from "./pages/admin/Dashboard";
+import AdminDepartments from "./pages/admin/Departments";
 import Students from "./pages/admin/Students";
 import StudentDetail from "./pages/admin/StudentDetail";
 import EnrollStudent from "./pages/admin/EnrollStudent";
@@ -69,6 +71,7 @@ import FacultyComplaints from "./pages/faculty/Complaints";
 // Nav configs
 const adminNav = [
   { path: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/admin/departments", label: "Departments", icon: Building2 },
   { path: "/admin/students", label: "Students", icon: GraduationCap },
   { path: "/admin/bulk-upload-students", label: "Bulk Upload Students", icon: GraduationCap },
   { path: "/admin/faculty", label: "Faculty", icon: UserCheck },
@@ -122,8 +125,9 @@ function App() {
   return (
     <AuthProvider>
       <Toaster position="top-right" />
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes>
+      <DepartmentProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Routes>
           {/* Public */}
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -134,6 +138,7 @@ function App() {
 
           {/* Admin Routes */}
           <Route path="/admin/dashboard" element={<ProtectedRoute roles={["admin"]}><AdminLayout><AdminDashboard /></AdminLayout></ProtectedRoute>} />
+          <Route path="/admin/departments" element={<ProtectedRoute roles={["admin"]}><AdminLayout><AdminDepartments /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/students" element={<ProtectedRoute roles={["admin"]}><AdminLayout><Students /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/students/:id" element={<ProtectedRoute roles={["admin"]}><AdminLayout><StudentDetail /></AdminLayout></ProtectedRoute>} />
           <Route path="/admin/students/:id/edit" element={<ProtectedRoute roles={["admin"]}><AdminLayout><EditStudent /></AdminLayout></ProtectedRoute>} />
@@ -183,8 +188,9 @@ function App() {
 
           {/* 404 */}
           <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
+      </DepartmentProvider>
     </AuthProvider>
   );
 }

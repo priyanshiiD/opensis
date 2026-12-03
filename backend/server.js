@@ -11,7 +11,9 @@ const facultyRoutes = require('./src/routes/faculty');
 const timetableRoutes = require('./src/routes/timetable');
 const sectionRoutes = require('./src/routes/sections');
 const complaintRoutes = require('./src/routes/complaints');
+const departmentRoutes = require('./src/routes/departments');
 const { syncRooms } = require('./src/services/roomSync');
+const { initializeDepartmentDirectory } = require('./src/utils/departments');
 const TimetableEntry = require('./src/models/TimetableEntry');
 const FileAsset = require('./src/models/FileAsset');
 const { migrateAcademicScheme } = require('./src/migrations/academicScheme');
@@ -113,14 +115,6 @@ const autoSeed = async () => {
   }
 };
 
-connectDB().then(async () => {
-  await syncRooms();
-  await TimetableEntry.syncIndexes();
-  await migrateSgsitsEmails();
-  await migrateAcademicScheme();
-  await autoSeed();
-}).catch(err => console.error('Startup synchronization error:', err));
-
 const corsOptions = {
   origin: process.env.CLIENT_URL || 'http://localhost:5173',
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -206,6 +200,7 @@ app.use('/api/faculty', facultyRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/sections', sectionRoutes);
 app.use('/api/complaints', complaintRoutes);
+app.use('/api/departments', departmentRoutes);
 
 // Serve stored assets (public: used directly by <img> tags and file links).
 app.get('/api/files/:id', async (req, res) => {
@@ -245,4 +240,15 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+connectDB().then(async () => {
+  await initializeDepartmentDirectory();
+  await syncRooms();
+  await TimetableEntry.syncIndexes();
+  await migrateSgsitsEmails();
+  await migrateAcademicScheme();
+  await autoSeed();
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}).catch(err => {
+  console.error('Startup synchronization error:', err);
+  process.exit(1);
+});

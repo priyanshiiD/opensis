@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Upload, CheckCircle, AlertCircle, X, Download, FileSpreadsheet, Check, Info, UserPlus } from 'lucide-react';
-import { DEPARTMENT_OPTIONS, getDepartmentLabel } from '../../constants/departments';
+import { getDepartmentLabel } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 
 // Year to Semester mapping
 const YEAR_SEMESTER_MAP = {
@@ -52,6 +53,7 @@ const getSemesterLabel = (value) => {
 };
 
 export default function BulkUploadStudents() {
+  const { departmentOptions } = useDepartments();
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -265,7 +267,7 @@ export default function BulkUploadStudents() {
                   id="student-branch" className="input disabled:bg-slate-100 disabled:cursor-not-allowed"
                 >
                   <option value="">Choose department</option>
-                  {DEPARTMENT_OPTIONS.map((item) => (
+                  {departmentOptions.map((item) => (
                     <option key={item.value} value={item.value}>{item.label}</option>
                   ))}
                 </select>

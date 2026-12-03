@@ -2,9 +2,8 @@ const Subject = require('../models/Subject');
 const Lab = require('../models/Lab');
 const Faculty = require('../models/Faculty');
 const FacultyTeachingAssignment = require('../models/FacultyTeachingAssignment');
-const academicConfig = require('../../../shared/academicConfig.json');
 const { normalizeSession } = require('../utils/academicSession');
-const { departmentMatches } = require('../utils/departments');
+const { departmentMatches, isDepartmentActive } = require('../utils/departments');
 const {
   termForSemester,
   normalizeFacultyIds,
@@ -17,9 +16,7 @@ const {
 
 const normalizeAcademicCode = (value) => String(value || '').trim().toUpperCase();
 const ACADEMIC_CODE_CONFLICT_MESSAGE = 'This code is already in use. Please enter a different code.';
-const DEPARTMENT_CODES = (academicConfig.DEPARTMENTS || []).map((dept) => String(dept).toUpperCase());
-
-const isValidSchemeBranch = (branch) => DEPARTMENT_CODES.includes(String(branch || '').trim().toUpperCase());
+const isValidSchemeBranch = (branch) => isDepartmentActive(branch);
 
 const createServiceError = (statusCode, message) => {
   const error = new Error(message);

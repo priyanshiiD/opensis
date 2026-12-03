@@ -4,6 +4,8 @@ import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import TimetableGrid from '../../components/TimetableGrid';
 import { useAuth } from '../../context/AuthContext';
+import { useDepartments } from '../../context/DepartmentContext';
+import { getDepartmentLabel } from '../../constants/departments';
 import academicConfig from '../../../../shared/academicConfig.json';
 import roomConfig from '../../../../shared/roomConfig.json';
 import { TIMETABLE_MESSAGES } from '../../constants/timetableMessages';
@@ -48,6 +50,7 @@ const signaturePreviewUrl = imageUrl => {
 
 export default function ManageTimetable() {
   const { selectedSession, selectedTerm } = useAuth();
+  const { departmentOptions } = useDepartments();
   const [options, setOptions] = useState({ subjects: [], rooms: [], faculty: [] });
   const [academicYear, setAcademicYear] = useState(selectedSession || '');
   const [term, setTerm] = useState(selectedTerm || (new Date().getMonth() >= 6 ? 'july-december' : 'january-june'));
@@ -166,7 +169,6 @@ export default function ManageTimetable() {
   }, [selectedSubject, options.faculty]);
   const facultyChoices = showAllFaculty ? options.faculty : assignedFaculty;
 
-  const departments = academicConfig.DEPARTMENTS;
   const years = academicConfig.YEARS;
   const semesters = useMemo(() => {
     const list = year ? academicConfig.SEMESTERS_BY_YEAR[String(year)] || [] : [];
@@ -557,7 +559,7 @@ export default function ManageTimetable() {
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6">
         <label className="label">Session<select className="input mt-1" value={academicYear} onChange={event => resetFromAcademicYear(event.target.value)}><option value="">Select session</option>{academicYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label className="label">Department<select className="input mt-1" value={department} disabled={!academicYear} onChange={event => resetFromDepartment(event.target.value)}><option value="">Select department</option>{departments.map(value => <option key={value} value={value}>{academicConfig.DEPARTMENT_LABELS[value] || value}</option>)}</select></label>
+        <label className="label">Department<select className="input mt-1" value={department} disabled={!academicYear} onChange={event => resetFromDepartment(event.target.value)}><option value="">Select department</option>{departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
         <label className="label">Year<select className="input mt-1" value={year} disabled={!department} onChange={event => resetFromYear(event.target.value)}><option value="">Select year</option>{years.map(value => <option key={value} value={value}>{value === 1 ? '1st Year' : value === 2 ? '2nd Year' : value === 3 ? '3rd Year' : '4th Year'}</option>)}</select></label>
         <label className="label">Term<select className="input mt-1" value={term} disabled={!year} onChange={event => resetFromTerm(event.target.value)}><option value="july-december">July-December</option><option value="january-june">January-June</option></select></label>
           <label className="label">Semester<select className="input mt-1" value={semester} disabled={!year} onChange={event => resetFromSemester(event.target.value)}><option value="">Select semester</option>{semesters.map(value => <option key={value} value={value}>Semester {value}</option>)}</select></label>
@@ -570,7 +572,7 @@ export default function ManageTimetable() {
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true">
           <form onSubmit={handleSave} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold text-slate-800">{editingEntry ? TIMETABLE_MESSAGES.EDIT_TIMETABLE_ENTRY : TIMETABLE_MESSAGES.ADD_TIMETABLE_CLASS}</h2><p className="mt-1 text-sm text-slate-500">{academicConfig.DEPARTMENT_LABELS[selectedSection?.department] || selectedSection?.department} · {selectedSection?.sectionName} · Semester {semester}</p></div><button type="button" onClick={closeModal} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
+            <div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold text-slate-800">{editingEntry ? TIMETABLE_MESSAGES.EDIT_TIMETABLE_ENTRY : TIMETABLE_MESSAGES.ADD_TIMETABLE_CLASS}</h2><p className="mt-1 text-sm text-slate-500">{getDepartmentLabel(selectedSection?.department)} · {selectedSection?.sectionName} · Semester {semester}</p></div><button type="button" onClick={closeModal} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
 
             {conflicts.length > 0 && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><p className="font-semibold">Scheduling conflicts detected:</p>{conflicts.map((message, index) => <p key={`${message}-${index}`} className="mt-1">{message}</p>)}</div>}
 

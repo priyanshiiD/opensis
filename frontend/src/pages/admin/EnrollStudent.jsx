@@ -4,7 +4,7 @@ import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { isValidPhone, PHONE_ERROR_MESSAGE } from '../../utils/phoneValidation';
-import { DEPARTMENT_OPTIONS } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 const SEMESTERS = [1,2,3,4,5,6,7,8];
 const YEAR_OPTIONS = [
   { value: 1, label: '1st Year' },
@@ -15,6 +15,7 @@ const YEAR_OPTIONS = [
 const DEFAULT_SESSION = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`;
 
 export default function EnrollStudent() {
+  const { departmentOptions } = useDepartments();
   const navigate = useNavigate();
   const [form, setForm] = useState({
     email: '', password: '', enrollmentNo: '', firstName: '', lastName: '',
@@ -141,7 +142,7 @@ export default function EnrollStudent() {
             <div><label className="label">Enrollment No. *</label><input className="input font-mono" value={form.enrollmentNo} onChange={e => set('enrollmentNo', e.target.value)} required placeholder="0801IT221001" /></div>
             <div><label className="label">Department *</label>
               <select className="input" value={form.branch} onChange={e => set('branch', e.target.value)}>
-                {DEPARTMENT_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </div>
             <div><label className="label">Current Semester *</label>

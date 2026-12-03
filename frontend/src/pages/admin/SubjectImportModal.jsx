@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, ArrowLeft, RefreshCw, Layers, Check,
 } from 'lucide-react';
 import academicConfig from '../../../../shared/academicConfig.json';
-import { DEPARTMENT_OPTIONS } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 
 const SESSIONS = academicConfig.ACADEMIC_YEARS;
 const YEARS = academicConfig.YEARS || [1, 2, 3, 4];
@@ -18,6 +18,7 @@ export default function SubjectImportModal({
   onClose,
   onDone,
 }) {
+  const { departmentOptions } = useDepartments();
   const [session, setSession] = useState(initialSession || SESSIONS[0]);
   const [branch, setBranch] = useState(initialBranch || '');
   const [year, setYear] = useState('1');
@@ -254,7 +255,7 @@ export default function SubjectImportModal({
                       className="input"
                     >
                       <option value="">Select Department</option>
-                      {DEPARTMENT_OPTIONS.map((dept) => (
+                      {departmentOptions.map((dept) => (
                         <option key={dept.value} value={dept.value}>{dept.label}</option>
                       ))}
                     </select>

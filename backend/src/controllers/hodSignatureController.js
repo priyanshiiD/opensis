@@ -6,10 +6,12 @@ const Subject = require('../models/Subject');
 const Lab = require('../models/Lab');
 const Section = require('../models/Section');
 const { preprocessSignatureImage } = require('../utils/signatureImage');
+const { normalizeDepartment, refreshDepartmentDirectory } = require('../utils/departments');
 
 const normalizeKey = value => String(value || '').trim();
 
 const getDatabaseDepartments = async () => {
+  const directory = await refreshDepartmentDirectory();
   const [facultyDepartments, studentBranches, subjectBranches, labBranches, sectionDepartments] = await Promise.all([
     Faculty.distinct('department'),
     Student.distinct('branch'),
@@ -18,12 +20,15 @@ const getDatabaseDepartments = async () => {
     Section.distinct('department'),
   ]);
 
-  const departments = new Map();
+  const departments = new Map(directory.filter(department => department.isActive !== false).map(department => [
+    department.code,
+    { id: department.code, name: department.name },
+  ]));
   [...facultyDepartments, ...studentBranches, ...subjectBranches, ...labBranches, ...sectionDepartments]
     .filter(Boolean)
     .forEach(value => {
-      const name = normalizeKey(value);
-      if (name) departments.set(name, { id: name, name });
+      const code = normalizeDepartment(value);
+      if (code && !departments.has(code)) departments.set(code, { id: code, name: normalizeKey(value) });
     });
 
   return [...departments.values()].sort((left, right) => left.name.localeCompare(right.name));

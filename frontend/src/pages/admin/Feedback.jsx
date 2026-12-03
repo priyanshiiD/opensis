@@ -5,11 +5,8 @@ import {
   BarChart3, CheckCircle2, Download, MessageSquare, PlayCircle, Search, Star, TrendingDown, Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import academicConfig from '../../../../shared/academicConfig.json';
 import { departmentMatches, getDepartmentLabel } from '../../constants/departments';
-
-const DEPARTMENTS = academicConfig.DEPARTMENTS;
-const DEPT_LABELS = academicConfig.DEPARTMENT_LABELS || {};
+import { useDepartments } from '../../context/DepartmentContext';
 
 const emptyFilters = {
   department: '', year: '', session: '', term: '', semester: '', subjectId: '', facultyId: '',
@@ -28,6 +25,7 @@ const termParity = term => term === 'july-december' ? 1 : term === 'january-june
 
 export default function AdminFeedback() {
   const { sessions, selectedSession } = useAuth();
+  const { departmentOptions } = useDepartments();
   const [data, setData] = useState({ feedback: [], analytics: [], overview: {} });
   const [config, setConfig] = useState({ isOpen: true, startsAt: '', endsAt: '', requireCommentForLowRating: true });
   const [configScope, setConfigScope] = useState({ session: selectedSession || '', term: 'july-december' });
@@ -249,7 +247,7 @@ export default function AdminFeedback() {
             <label className="label">Department
               <select className="input mt-1" value={filters.department} onChange={e => setFilter('department', e.target.value, { year: '', session: '', term: '', semester: '', subjectId: '', facultyId: '' })}>
                 <option value="">All departments</option>
-                {DEPARTMENTS.map(item => <option key={item} value={item}>{DEPT_LABELS[item] || item}</option>)}
+                {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
             <label className="label">Year

@@ -22,7 +22,10 @@ const BRANCH_PREFIXES = {
   MBA: 'MBA',
 };
 
-export const getSubjectCodePrefix = (branch) => BRANCH_PREFIXES[String(branch || '').trim().toUpperCase()] || '';
+export const getSubjectCodePrefix = (branch) => {
+  const normalized = String(branch || '').trim().toUpperCase();
+  return BRANCH_PREFIXES[normalized] || (/^[A-Z]{2,4}$/.test(normalized) ? normalized : '');
+};
 
 export const getYearForSemester = (semester) => {
   const value = Number(semester);

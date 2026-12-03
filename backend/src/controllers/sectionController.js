@@ -1,5 +1,6 @@
 const Section = require('../models/Section');
 const academicConfig = require('../../../shared/academicConfig.json');
+const { isDepartmentActive, normalizeDepartment } = require('../utils/departments');
 
 const normalize = value => String(value ?? '').trim();
 
@@ -7,7 +8,7 @@ function validateSelection({ department, year, sectionName }) {
   const normalizedDepartment = normalize(department);
   const normalizedYear = Number(year);
   const normalizedSection = normalize(sectionName).toUpperCase();
-  if (!academicConfig.DEPARTMENTS.includes(normalizedDepartment)) return 'Invalid department';
+  if (!isDepartmentActive(normalizedDepartment)) return 'Invalid department';
   if (!academicConfig.YEARS.includes(normalizedYear)) return 'Invalid year';
   if (!academicConfig.SECTIONS_BY_YEAR[String(normalizedYear)]?.includes(normalizedSection)) return 'Invalid section for selected year';
   return null;
@@ -22,7 +23,7 @@ function validateBatches(batches) {
 
 exports.resolve = async (req, res) => {
   try {
-    const department = normalize(req.body.department);
+    const department = normalizeDepartment(req.body.department);
     const year = Number(req.body.year);
     const sectionName = normalize(req.body.sectionName).toUpperCase();
     const selectionError = validateSelection({ department, year, sectionName });

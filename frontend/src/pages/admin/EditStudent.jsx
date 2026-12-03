@@ -4,7 +4,8 @@ import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { ArrowLeft } from 'lucide-react';
 import { isValidPhone, PHONE_ERROR_MESSAGE } from '../../utils/phoneValidation';
-import { DEPARTMENT_OPTIONS, getDepartmentValue } from '../../constants/departments';
+import { getDepartmentValue } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 const SEMESTERS = [1,2,3,4,5,6,7,8];
 const YEAR_OPTIONS = [
   { value: 1, label: '1st Year' },
@@ -22,6 +23,7 @@ const normalizeSessionValue = (value) => {
 };
 
 export default function EditStudent() {
+  const { departmentOptions } = useDepartments();
   const { id } = useParams();
   const navigate = useNavigate();
   const [form, setForm] = useState(null);
@@ -129,7 +131,7 @@ export default function EditStudent() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><label className="label">Department *</label>
               <select className="input" value={form.branch} onChange={e => set('branch', e.target.value)}>
-                {DEPARTMENT_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </div>
             <div><label className="label">Current Semester *</label>

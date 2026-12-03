@@ -26,7 +26,7 @@ const normalizeBranch = (branch) => String(branch || '').trim().toUpperCase();
 
 const getBranchPrefix = (branch) => {
   const normalized = normalizeBranch(branch);
-  return BRANCH_PREFIXES[normalized] || '';
+  return BRANCH_PREFIXES[normalized] || (/^[A-Z]{2,4}$/.test(normalized) ? normalized : '');
 };
 
 const yearForSemester = (semester) => {

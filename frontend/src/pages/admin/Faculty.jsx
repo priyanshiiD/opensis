@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { Plus, Search, Pencil, Trash2, X, Download } from 'lucide-react';
-import { DEPARTMENT_OPTIONS, getDepartmentLabel } from '../../constants/departments';
+import { getDepartmentLabel } from '../../constants/departments';
+import { useDepartments } from '../../context/DepartmentContext';
 
 function DeleteModal({ name, onConfirm, onCancel, loading }) {
   return (
@@ -28,6 +29,7 @@ function DeleteModal({ name, onConfirm, onCancel, loading }) {
 }
 
 export default function AdminFaculty() {
+  const { departmentOptions } = useDepartments();
   const [faculty, setFaculty] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -139,7 +141,7 @@ export default function AdminFaculty() {
           </div>
           <select className="input w-auto" value={department} onChange={e => handleDepartmentChange(e.target.value)}>
             <option value="">All Departments</option>
-            {DEPARTMENT_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
           <button 
             onClick={handleExportExcel} 

@@ -1,8 +1,7 @@
 const Subject = require('../models/Subject');
 const Lab = require('../models/Lab');
-const academicConfig = require('../../../shared/academicConfig.json');
+const { departmentLabel } = require('../utils/departments');
 
-const DEPARTMENT_LABELS = academicConfig.DEPARTMENT_LABELS || {};
 const ROMAN_SEMESTERS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 const YEAR_CLASS = { 1: 'FY', 2: 'SY', 3: 'TY', 4: 'Final Year' };
 
@@ -95,7 +94,7 @@ const buildAdmitCardPayload = async ({ student, session, term, semester, branch,
   const numericSemester = Number(semester);
   const numericYear = Number(year) || Math.ceil(numericSemester / 2);
   const yearClass = YEAR_CLASS[numericYear] || `Year ${numericYear}`;
-  const branchLabel = (DEPARTMENT_LABELS[branch] || branch || '').toUpperCase();
+  const branchLabel = (departmentLabel(branch) || branch || '').toUpperCase();
   const monthLabel = examMonthLabel(session, term);
 
   return {
