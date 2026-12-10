@@ -10,5 +10,6 @@
   },
   "lunch": { "label": "12:00 PM - 1:00 PM", "start": "12:00", "end": "13:00" },
   "validDays": [1, 2, 3, 4, 5],
-  "validSlotNumbers": [1, 2, 3, 4, 5, 6, 7]
+  "validSlotNumbers": [1, 2, 3, 4, 5, 6, 7],
+  "maxPeriods": 12
 }

@@ -23,6 +23,15 @@ jest.mock('../src/models/User', () => ({
 jest.mock('../src/models/FacultyTeachingAssignment', () => ({
   find: jest.fn(),
 }));
+jest.mock('../src/services/timetableSettings', () => ({
+  getTimetableSettingsByScope: jest.fn(async entries => {
+    const settings = require('../../shared/timetableSlots.json');
+    return Object.fromEntries(entries.map(entry => [
+      `${entry.section?.department}:${Number(entry.section?.year)}`,
+      settings,
+    ]));
+  }),
+}));
 
 const TimetableEntry = require('../src/models/TimetableEntry');
 const Subject = require('../src/models/Subject');
@@ -34,6 +43,7 @@ const User = require('../src/models/User');
 const FacultyTeachingAssignment = require('../src/models/FacultyTeachingAssignment');
 const mongoose = require('mongoose');
 const { validateEntry, duplicateKeyMessage } = require('../src/services/timetableValidator');
+const { getTimetableSettingsByScope } = require('../src/services/timetableSettings');
 
 const queryWithResult = result => ({
   select: () => ({ lean: async () => result }),
@@ -61,6 +71,16 @@ const baseEntry = overrides => ({
   ...overrides,
 });
 
+beforeEach(() => {
+  getTimetableSettingsByScope.mockImplementation(async entries => {
+    const settings = require('../../shared/timetableSlots.json');
+    return Object.fromEntries(entries.map(entry => [
+      `${entry.section?.department}:${Number(entry.section?.year)}`,
+      settings,
+    ]));
+  });
+});
+
 function arrange({ subjectType = 'theory', batches = ['A1', 'A2'], conflicts = [[], [], []] } = {}) {
   Subject.findById.mockReturnValue(queryWithResult({ type: subjectType, code: 'CS101', name: 'Algorithms', facultyId: 'faculty-profile' }));
   Lab.findById.mockReturnValue(queryWithResult({ type: 'lab', code: 'CS102', name: 'Algorithms Lab', facultyId: 'faculty-profile' }));
@@ -84,7 +104,7 @@ test('rejects a lab that crosses lunch from slot 3 to slot 4', async () => {
   arrange({ subjectType: 'lab' });
   const result = await validateEntry(baseEntry({ batch: 'A1', startSlot: 3, slotCount: 2 }));
   expect(result.valid).toBe(false);
-  expect(result.errors).toContain('Lab rule: a lab cannot start at slot 3 because it would cross lunch.');
+  expect(result.errors).toContain('Lab rule: a lab cannot overlap the configured lunch break.');
   expect(TimetableEntry.find).not.toHaveBeenCalled();
 });
 
@@ -100,6 +120,43 @@ test('reports a faculty double booking with section and subject', async () => {
   }], [], []] });
   const result = await validateEntry(baseEntry());
   expect(result.errors).toContain('Prof MK is already assigned on Monday 9:00 AM-10:00 AM to Computer Science, 2nd Year, Sem 5, Section B (Subject: DB201).');
+});
+
+test('uses the conflicting section schedule when reporting a faculty time clash', async () => {
+  const customSettings = JSON.parse(JSON.stringify(require('../../shared/timetableSlots.json')));
+  customSettings.slots['1'] = { start: '08:45', end: '09:45' };
+  getTimetableSettingsByScope.mockResolvedValueOnce({ 'CSE:2': customSettings });
+  arrange({ conflicts: [[{
+    day: 1,
+    startSlot: 1,
+    slotCount: 1,
+    faculty: { email: 'Prof MK' },
+    section: { department: 'CSE', year: 2, sectionName: 'B' },
+    subject: { code: 'DB201' },
+  }], [], []] });
+
+  const result = await validateEntry(baseEntry());
+
+  expect(result.errors[0]).toContain('Monday 8:45 AM-9:45 AM');
+});
+
+test('detects a resource clash between different period numbers when their times overlap', async () => {
+  const customSettings = JSON.parse(JSON.stringify(require('../../shared/timetableSlots.json')));
+  customSettings.slots['1'] = { start: '08:30', end: '09:30' };
+  customSettings.slots['2'] = { start: '09:30', end: '10:30' };
+  getTimetableSettingsByScope.mockResolvedValueOnce({ 'CSE:2': customSettings });
+  arrange({ conflicts: [[{
+    day: 1,
+    startSlot: 2,
+    slotCount: 1,
+    faculty: { email: 'Prof MK' },
+    section: { department: 'CSE', year: 2, sectionName: 'B' },
+    subject: { code: 'DB201' },
+  }], [], []] });
+
+  const result = await validateEntry(baseEntry());
+
+  expect(result.errors[0]).toContain('Monday 9:30 AM-10:30 AM');
 });
 
 test('reports a room clash', async () => {
@@ -151,7 +208,7 @@ test('rejects a batch that is not part of the section', async () => {
 test('rejects an entry extending beyond the final slot', async () => {
   arrange({ subjectType: 'lab' });
   const result = await validateEntry(baseEntry({ batch: 'A1', startSlot: 7, slotCount: 2 }));
-  expect(result.errors).toContain('Slot range error: the timetable entry cannot extend beyond 4:00 PM - 5:00 PM.');
+  expect(result.errors).toContain('Slot range error: the entry must fit within the 7 periods configured for this schedule (ends by 4:00 PM - 5:00 PM).');
 });
 
 test('rejects a theory entry with a batch', async () => {
@@ -179,19 +236,19 @@ test('rejects a section name that is not allowed for its year', async () => {
 test('rejects labs that start at lunch or the final slot', async () => {
   arrange({ subjectType: 'lab' });
   const lunch = await validateEntry(baseEntry({ startSlot: 3, slotCount: 2, batch: 'A1' }));
-  expect(lunch.errors).toContain('Lab rule: a lab cannot start at slot 3 because it would cross lunch.');
+  expect(lunch.errors).toContain('Lab rule: a lab cannot overlap the configured lunch break.');
 
   arrange({ subjectType: 'lab' });
   const afterHours = await validateEntry(baseEntry({ startSlot: 7, slotCount: 2, batch: 'A1' }));
-  expect(afterHours.errors).toContain('Slot range error: the timetable entry cannot extend beyond 4:00 PM - 5:00 PM.');
+  expect(afterHours.errors).toContain('Slot range error: the entry must fit within the 7 periods configured for this schedule (ends by 4:00 PM - 5:00 PM).');
 });
 
 test('allows different lab batches at the same time while checking both lab slots', async () => {
   arrange({ subjectType: 'lab' });
   const result = await validateEntry(baseEntry({ startSlot: 5, slotCount: 2, batch: 'A2' }));
   expect(result).toEqual({ valid: true, errors: [] });
-  expect(TimetableEntry.find).toHaveBeenNthCalledWith(1, expect.objectContaining({ slots: { $in: [5, 6] } }));
-  expect(TimetableEntry.find).toHaveBeenNthCalledWith(2, expect.objectContaining({ slots: { $in: [5, 6] } }));
+  expect(TimetableEntry.find).toHaveBeenNthCalledWith(1, expect.objectContaining({ day: 1, academicYear: '2026-2027' }));
+  expect(TimetableEntry.find).toHaveBeenNthCalledWith(2, expect.objectContaining({ day: 1, academicYear: '2026-2027' }));
   expect(TimetableEntry.find).toHaveBeenNthCalledWith(3, expect.objectContaining({ slots: { $in: [5, 6] } }));
 });
 

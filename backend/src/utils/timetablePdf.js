@@ -2,7 +2,7 @@ const PDFDocument = require('pdfkit');
 const slotConfig = require('../../../shared/timetableSlots.json');
 const HODSignature = require('../models/HodSignature');
 const FileAsset = require('../models/FileAsset');
-const { departmentLabel } = require('../utils/departments');
+const { departmentLabel, normalizeDepartment } = require('../utils/departments');
 const { preprocessSignatureImage } = require('./signatureImage');
 
 const DAYS = [
@@ -12,7 +12,6 @@ const DAYS = [
   { value: 4, label: 'Thursday' },
   { value: 5, label: 'Friday' },
 ];
-const ROWS = [1, 2, 3, 'lunch', 4, 5, 6, 7];
 const YEAR_LABELS = ['', 'I', 'II', 'III', 'IV'];
 
 const sectionLabel = section => {
@@ -23,6 +22,32 @@ const sectionLabel = section => {
 const cleanFilenamePart = value => String(value || 'timetable').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'timetable';
 const entryStart = entry => Number(entry.startSlot || entry.slots?.[0]);
 const entryEnd = entry => entryStart(entry) + Number(entry.slotCount || entry.slots?.length || 1) - 1;
+const formatTime = value => {
+  if (!value) return '';
+  const [hours, minutes] = value.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`;
+};
+const toMinutes = value => {
+  const [hours, minutes] = String(value || '').split(':').map(Number);
+  return hours * 60 + minutes;
+};
+const buildRows = (role, settings, settingsByScope) => {
+  if (role === 'faculty') {
+    const periodCount = Math.max(
+      settings.validSlotNumbers?.length || 0,
+      ...Object.values(settingsByScope).map(item => item.validSlotNumbers?.length || 0),
+    );
+    return Array.from({ length: periodCount }, (_, index) => ({ key: index + 1, label: `Period ${index + 1}` }));
+  }
+  return [
+    ...settings.validSlotNumbers.map(key => ({
+      key,
+      label: settings.slots[String(key)].label,
+      start: toMinutes(settings.slots[String(key)].start),
+    })),
+    { key: 'lunch', label: settings.lunch.label, start: toMinutes(settings.lunch.start) },
+  ].sort((left, right) => left.start - right.start);
+};
 
 function buildFacultySubjectSummary(entries) {
   const summary = new Map();
@@ -77,7 +102,7 @@ function drawCell(doc, x, y, width, height, fill = '#ffffff') {
   doc.strokeColor('#cbd5e1').lineWidth(0.6).rect(x, y, width, height).stroke();
 }
 
-function drawEntry(doc, entry, x, y, width, height, role, studentBatch) {
+function drawEntry(doc, entry, x, y, width, height, role, studentBatch, timetableSettings, timetableSettingsByScope) {
   const isOtherStudentBatch = role === 'student' && entry.batch && studentBatch && entry.batch !== studentBatch;
   drawCell(doc, x, y, width, height, isOtherStudentBatch ? '#f8fafc' : '#eff6ff');
   const subjectCode = entry.subject?.code || '';
@@ -91,6 +116,15 @@ function drawEntry(doc, entry, x, y, width, height, role, studentBatch) {
   const detail = role === 'faculty'
     ? (entry.facultyNames && entry.facultyNames.length > 1 ? `${section} · Co: ${entry.facultyName}` : section)
     : (entry.facultyName || entry.faculty?.email || 'Faculty unavailable');
+  const sectionTimings = entry.section
+    ? timetableSettingsByScope[`${normalizeDepartment(entry.section.department).toUpperCase()}:${Number(entry.section.year)}`]
+    : null;
+  const entrySettings = sectionTimings || timetableSettings;
+  const startSlot = entryStart(entry);
+  const endSlot = entryEnd(entry);
+  const entryTime = role === 'faculty'
+    ? `${formatTime(entrySettings.slots[String(startSlot)]?.start)}–${formatTime(entrySettings.slots[String(endSlot)]?.end)}`
+    : '';
 
   const padding = 5;
   const textWidth = Math.max(20, width - padding * 2);
@@ -117,7 +151,7 @@ function drawEntry(doc, entry, x, y, width, height, role, studentBatch) {
   cursorY = y + 34;
 
   doc.font('Helvetica').fontSize(6.5).fillColor('#334155')
-    .text(detail, x + padding, cursorY, {
+    .text(entryTime ? `${entryTime} · ${detail}` : detail, x + padding, cursorY, {
       width: textWidth,
       height: 10,
       lineBreak: false,
@@ -145,7 +179,20 @@ function drawEntry(doc, entry, x, y, width, height, role, studentBatch) {
     });
 }
 
-async function createTimetablePdf(response, { entries, role, headerName, section, studentBatch, academicYear, semester, term, department, filename }) {
+async function createTimetablePdf(response, {
+  entries,
+  role,
+  headerName,
+  section,
+  studentBatch,
+  academicYear,
+  semester,
+  term,
+  department,
+  filename,
+  timetableSettings = slotConfig,
+  timetableSettingsByScope = {},
+}) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30, bufferPages: true });
   response.setHeader('Content-Type', 'application/pdf');
   response.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -160,7 +207,7 @@ async function createTimetablePdf(response, { entries, role, headerName, section
       .text(`Department of ${departmentName}`, { align: 'center' });
   }
   doc.moveDown(0.15).font('Helvetica-Bold').fontSize(11).fillColor('#1e293b')
-    .text(role === 'student' ? `Student: ${headerName}` : role === 'faculty' ? `Faculty: ${headerName}` : 'Class Timetable', { align: 'center' });
+    .text(role === 'student' ? `Student: ${headerName}` : role === 'faculty' ? `Faculty: ${headerName}` : 'Timetable', { align: 'center' });
   doc.font('Helvetica').fontSize(9).fillColor('#475569')
     .text(role === 'student'
       ? `Section: ${sectionLabel(section)}  |  Academic Year: ${academicYear}`
@@ -174,6 +221,7 @@ async function createTimetablePdf(response, { entries, role, headerName, section
   const headerHeight = 27;
   const rowHeight = role === 'faculty' ? 48 : 50;
   const tableLeft = 30;
+  const rows = buildRows(role, timetableSettings, timetableSettingsByScope);
 
   drawCell(doc, tableLeft, tableTop, timeWidth, headerHeight, '#1e293b');
   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8).text('Time', tableLeft + 5, tableTop + 9, { width: timeWidth - 10, align: 'center' });
@@ -185,33 +233,32 @@ async function createTimetablePdf(response, { entries, role, headerName, section
 
   const covered = new Set();
   let rowIndex = 0;
-  ROWS.forEach(row => {
+  rows.forEach(row => {
     const y = tableTop + headerHeight + rowIndex * rowHeight;
-    if (row === 'lunch') {
+    if (row.key === 'lunch') {
       drawCell(doc, tableLeft, y, timeWidth, rowHeight, '#e2e8f0');
-      doc.fillColor('#475569').font('Helvetica-Bold').fontSize(8).text('12:00 - 1:00', tableLeft + 4, y + 14, { width: timeWidth - 8, align: 'center' });
+      doc.fillColor('#475569').font('Helvetica-Bold').fontSize(8).text(row.label, tableLeft + 4, y + 14, { width: timeWidth - 8, align: 'center' });
       drawCell(doc, tableLeft + timeWidth, y, pageWidth - timeWidth, rowHeight, '#e2e8f0');
       doc.fillColor('#64748b').font('Helvetica-Bold').fontSize(9).text('LUNCH', tableLeft + timeWidth, y + 14, { width: pageWidth - timeWidth, align: 'center' });
       rowIndex += 1;
       return;
     }
 
-    const slot = slotConfig.slots[String(row)];
     drawCell(doc, tableLeft, y, timeWidth, rowHeight);
-    doc.fillColor('#475569').font('Helvetica').fontSize(7).text(slot.label, tableLeft + 4, y + 14, { width: timeWidth - 8, align: 'center' });
+    doc.fillColor('#475569').font('Helvetica').fontSize(7).text(row.label, tableLeft + 4, y + 14, { width: timeWidth - 8, align: 'center' });
 
     DAYS.forEach((day, dayIndex) => {
       const x = tableLeft + timeWidth + dayIndex * dayWidth;
-      const key = `${day.value}-${row}`;
+      const key = `${day.value}-${row.key}`;
       if (covered.has(key)) return;
-      const dayEntries = entries.filter(entry => Number(entry.day) === day.value && entryStart(entry) === row);
+      const dayEntries = entries.filter(entry => Number(entry.day) === day.value && entryStart(entry) === row.key);
       const span = Math.max(1, ...dayEntries.map(entry => Number(entry.slotCount || entry.slots?.length || 1)));
-      for (let next = row + 1; next < row + span; next += 1) covered.add(`${day.value}-${next}`);
+      for (let next = row.key + 1; next < row.key + span; next += 1) covered.add(`${day.value}-${next}`);
       if (!dayEntries.length) {
         drawCell(doc, x, y, dayWidth, rowHeight);
       } else {
         const entryWidth = dayWidth / dayEntries.length;
-        dayEntries.forEach((entry, entryIndex) => drawEntry(doc, entry, x + entryIndex * entryWidth, y, entryWidth, rowHeight * span, role, studentBatch));
+        dayEntries.forEach((entry, entryIndex) => drawEntry(doc, entry, x + entryIndex * entryWidth, y, entryWidth, rowHeight * span, role, studentBatch, timetableSettings, timetableSettingsByScope));
       }
     });
     rowIndex += 1;
@@ -220,7 +267,7 @@ async function createTimetablePdf(response, { entries, role, headerName, section
   if (role === 'faculty') {
     const subjectSummary = buildFacultySubjectSummary(entries);
     if (subjectSummary.length) {
-      const tableBottom = tableTop + headerHeight + ROWS.length * rowHeight;
+      const tableBottom = tableTop + headerHeight + rows.length * rowHeight;
       const summaryTop = tableBottom + 10;
       const summaryWidth = Math.min(650, doc.page.width - 60 - 150);
       const summaryX = tableLeft;
@@ -259,7 +306,9 @@ async function createTimetablePdf(response, { entries, role, headerName, section
     }
   }
 
-  const signatureDepartment = String(department || '').trim();
+  const signatureDepartment = role !== 'faculty' && Number(section?.year) === 1
+    ? 'FIRST_YEAR'
+    : normalizeDepartment(String(department || '').trim()).toUpperCase();
   if (signatureDepartment) {
     try {
       const signature = await HODSignature.findOne({ department: signatureDepartment }).lean();

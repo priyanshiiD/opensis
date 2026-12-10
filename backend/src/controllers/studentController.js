@@ -24,6 +24,7 @@ const { getAcademicContext, normalizeSession } = require('../utils/academicSessi
 const { resolveFeedbackConfig, isFeedbackOpen } = require('../utils/feedbackConfig');
 
 const { getStudentTimetable } = require('../services/timetableData');
+const { getTimetableSettings } = require('../services/timetableSettings');
 const { resolveStudentSection } = require('../utils/sectionResolver');
 const { serializeAdmitCard } = require('../services/admitCard');
 const { buildStudentNoticeFilter } = require('../services/noticeAudienceService');
@@ -38,7 +39,13 @@ exports.getMyTimetable = async (req, res) => {
       academicYear: req.query.academicYear,
     });
     if (!timetable) return res.status(404).json({ success: false, message: 'Student profile not found' });
-    return res.json({ success: true, data: timetable });
+    return res.json({
+      success: true,
+      data: {
+        ...timetable,
+        timetableSettings: await getTimetableSettings(timetable.studentSection?.department, timetable.studentSection?.year),
+      },
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

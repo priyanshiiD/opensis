@@ -3,6 +3,12 @@ jest.mock('../src/models/Section', () => ({ findById: jest.fn() }));
 jest.mock('../src/models/Subject', () => ({ find: jest.fn() }));
 jest.mock('../src/models/Lab', () => ({ find: jest.fn() }));
 jest.mock('../src/models/Faculty', () => ({ find: jest.fn() }));
+jest.mock('../src/services/timetableSettings', () => ({
+  getTimetableSettings: jest.fn(async () => require('../../shared/timetableSlots.json')),
+  getTimetableSettingsByScope: jest.fn(async () => ({})),
+  validateTimetableSettings: jest.fn(),
+  saveTimetableSettings: jest.fn(),
+}));
 jest.mock('../src/utils/timetablePdf', () => ({
   createTimetablePdf: jest.fn(),
   cleanFilenamePart: value => String(value || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, ''),

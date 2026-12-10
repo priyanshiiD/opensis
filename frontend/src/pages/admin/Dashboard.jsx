@@ -4,6 +4,13 @@ import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 import { BookOpen, Bell, GraduationCap, UserCheck, ArrowRight, Upload, BarChart3, MessageSquare, RefreshCw } from 'lucide-react';
 
+const adminTasks = [
+  ['/admin/bulk-upload-students', 'Upload students', 'Add many student records from Excel.', Upload],
+  ['/admin/results', 'Manage results', 'Check submissions and publish results.', BarChart3],
+  ['/admin/feedback', 'Review feedback', 'See student feedback and analytics.', MessageSquare],
+  ['/admin/notices', 'Create notice', 'Share an important update.', Bell],
+];
+
 function StatCard({ title, value, icon: Icon, color, link }) {
   return (
     <Link to={link || '#'} className="card hover:shadow-md transition-shadow group">
@@ -56,12 +63,7 @@ export default function AdminDashboard() {
       <div className="card mb-6">
         <div className="mb-4"><h2 className="font-semibold text-slate-800">Common admin tasks</h2><p className="mt-1 text-xs text-slate-500">Choose what you want to do next.</p></div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ['/admin/bulk-upload-students', 'Upload students', 'Add many student records from Excel.', Upload],
-            ['/admin/results', 'Manage results', 'Check submissions and publish results.', BarChart3],
-            ['/admin/feedback', 'Review feedback', 'See student feedback and analytics.', MessageSquare],
-            ['/admin/notices', 'Create notice', 'Share an important update.', Bell],
-          ].map(([link, title, description, Icon]) => <Link key={link} to={link} className="flex min-h-[108px] flex-col rounded-xl border border-slate-200 p-4 transition hover:border-primary-300 hover:bg-primary-50/50"><Icon className="mb-3 h-5 w-5 text-primary-600" /><span className="text-sm font-semibold text-slate-800">{title}</span><span className="mt-1 text-xs text-slate-500">{description}</span></Link>)}
+          {adminTasks.map(([link, title, description, Icon]) => <Link key={link} to={link} className="flex min-h-[108px] flex-col rounded-xl border border-slate-200 p-4 transition hover:border-primary-300 hover:bg-primary-50/50"><Icon className="mb-3 h-5 w-5 text-primary-600" /><span className="text-sm font-semibold text-slate-800">{title}</span><span className="mt-1 text-xs text-slate-500">{description}</span></Link>)}
         </div>
       </div>
 

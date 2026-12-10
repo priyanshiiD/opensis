@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Download, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, Download, Pencil, Plus, Settings2, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import TimetableGrid from '../../components/TimetableGrid';
+import TimetableSettingsDialog from '../../components/TimetableSettingsDialog';
 import { useAuth } from '../../context/AuthContext';
 import { useDepartments } from '../../context/DepartmentContext';
 import { getDepartmentLabel } from '../../constants/departments';
@@ -10,6 +11,8 @@ import academicConfig from '../../../../shared/academicConfig.json';
 import roomConfig from '../../../../shared/roomConfig.json';
 import { TIMETABLE_MESSAGES } from '../../constants/timetableMessages';
 import { downloadAdminTimetablePdf } from '../../utils/downloadTimetablePdf';
+import { getLabStartSlots } from '../../utils/timetableSchedule';
+import defaultTimetableSettings from '../../constants/timetableSlots';
 
 const DAYS = [
   { value: 1, label: 'Monday' },
@@ -18,12 +21,11 @@ const DAYS = [
   { value: 4, label: 'Thursday' },
   { value: 5, label: 'Friday' },
 ];
-const SLOT_OPTIONS = [
-  [1, '9:00 AM - 10:00 AM'], [2, '10:00 AM - 11:00 AM'], [3, '11:00 AM - 12:00 PM'],
-  [4, '1:00 PM - 2:00 PM'], [5, '2:00 PM - 3:00 PM'], [6, '3:00 PM - 4:00 PM'], [7, '4:00 PM - 5:00 PM'],
-];
-const LAB_START_SLOTS = [1, 2, 4, 5, 6];
-const slotLabel = slot => SLOT_OPTIONS.find(([value]) => value === Number(slot))?.[1] || '';
+const cloneSettings = settings => JSON.parse(JSON.stringify(settings));
+const formatTime = value => {
+  const [hours, minutes] = value.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`;
+};
 const emptyForm = (day = 1, startSlot = 1) => ({
   subject: '',
   faculty: '',
@@ -67,6 +69,8 @@ export default function ManageTimetable() {
   const [editingEntry, setEditingEntry] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [saving, setSaving] = useState(false);
+  const [showSettingsDialog, setShowSettingsDialog] = useState(false);
+  const [settingsFocusPeriod, setSettingsFocusPeriod] = useState(null);
   const [conflicts, setConflicts] = useState([]);
   const [batchDraft, setBatchDraft] = useState('');
   const [showAllFaculty, setShowAllFaculty] = useState(false);
@@ -75,7 +79,12 @@ export default function ManageTimetable() {
   const [hodDepartmentsError, setHodDepartmentsError] = useState('');
   const [hodDepartment, setHodDepartment] = useState('');
   const [hodFile, setHodFile] = useState(null);
+  const [firstYearHodFile, setFirstYearHodFile] = useState(null);
+  const [firstYearHodSignature, setFirstYearHodSignature] = useState(null);
   const [hodUploading, setHodUploading] = useState(false);
+  const [timetableSettings, setTimetableSettings] = useState(() => cloneSettings(defaultTimetableSettings));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
 
   const selectedSection = section;
   const selectedSubject = options.subjects.find(subject => subject._id === form.subject);
@@ -201,14 +210,42 @@ export default function ManageTimetable() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setSettingsLoaded(false);
+    setSettingsError('');
+    setTimetableSettings(cloneSettings(defaultTimetableSettings));
+    if (!department || !year) return () => { active = false; };
+
+    api.get('/timetable/settings', { params: { department, year } })
+      .then(({ data }) => {
+        if (!active) return;
+        setTimetableSettings(data.data.settings);
+        setSettingsLoaded(true);
+      })
+      .catch(error => {
+        if (!active) return;
+        const message = error.response?.status === 404
+          ? 'The configured backend does not have the timetable settings API yet. Restart or redeploy the backend, then refresh.'
+          : error.response?.data?.message || 'Failed to load timetable settings';
+        setSettingsError(message);
+        toast.error(message);
+      });
+    return () => { active = false; };
+  }, [department, year]);
+
+  useEffect(() => {
     setHodDepartmentsLoading(true);
     setHodDepartmentsError('');
     api.get('/admin/hod-signatures')
-      .then(({ data }) => setHodDepartments(data.data.departments || []))
+      .then(({ data }) => {
+        setHodDepartments(data.data.departments || []);
+        setFirstYearHodSignature(data.data.firstYearSignature || null);
+      })
       .catch(error => {
-        const message = error.response?.data?.message || 'Failed to load departments';
+        const message = error.response?.status === 404
+          ? 'The configured backend does not have the HOD signature API yet. Restart or redeploy the backend, then refresh.'
+          : error.response?.data?.message || 'Failed to load departments';
         setHodDepartmentsError(message);
-        toast.error(message);
       })
       .finally(() => setHodDepartmentsLoading(false));
   }, []);
@@ -301,6 +338,11 @@ export default function ManageTimetable() {
     setShowModal(true);
   };
 
+  const openPeriodSettings = period => {
+    setSettingsFocusPeriod(period || null);
+    setShowSettingsDialog(true);
+  };
+
   const openEdit = entry => {
     setEditingEntry(entry);
     setConflicts([]);
@@ -360,17 +402,17 @@ export default function ManageTimetable() {
   };
   const handleBuildingChange = building => setForm(current => ({ ...current, building, roomNo: '' }));
 
-  const uploadHodSignature = async event => {
+  const uploadHodSignature = async (event, scope, file, isFirstYear = false) => {
     event.preventDefault();
-    if (!hodDepartment || !hodFile) {
-      toast.error('Select a department and signature image.');
+    if (!scope || !file) {
+      toast.error(isFirstYear ? 'Select the first-year HOD signature image.' : 'Select a department and signature image.');
       return;
     }
-    if (!['image/png', 'image/jpeg'].includes(hodFile.type)) {
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
       toast.error('Only PNG and JPG/JPEG images are allowed.');
       return;
     }
-    if (hodFile.size > 5 * 1024 * 1024) {
+    if (file.size > 5 * 1024 * 1024) {
       toast.error('Signature image must be 5 MB or smaller.');
       return;
     }
@@ -378,14 +420,17 @@ export default function ManageTimetable() {
     setHodUploading(true);
     try {
       const formData = new FormData();
-      formData.append('signature', hodFile);
-      await api.put(`/admin/hod-signatures/${encodeURIComponent(hodDepartment)}`, formData, {
+      formData.append('signature', file);
+      const target = isFirstYear ? 'first-year' : scope;
+      await api.put(`/admin/hod-signatures/${encodeURIComponent(target)}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const { data } = await api.get('/admin/hod-signatures');
       setHodDepartments(data.data.departments || []);
-      setHodFile(null);
-      toast.success('HOD signature updated');
+      setFirstYearHodSignature(data.data.firstYearSignature || null);
+      if (isFirstYear) setFirstYearHodFile(null);
+      else setHodFile(null);
+      toast.success(isFirstYear ? 'First-year HOD signature updated' : 'Department HOD signature updated');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to upload HOD signature');
     } finally {
@@ -393,13 +438,15 @@ export default function ManageTimetable() {
     }
   };
 
-  const deleteHodSignature = async department => {
-    if (!window.confirm('Remove the HOD signature for this department?')) return;
+  const deleteHodSignature = async (scope, isFirstYear = false) => {
+    if (!window.confirm(isFirstYear ? 'Remove the common first-year HOD signature?' : 'Remove the HOD signature for this department?')) return;
     try {
-      await api.delete(`/admin/hod-signatures/${encodeURIComponent(department)}`);
+      const target = isFirstYear ? 'first-year' : scope;
+      await api.delete(`/admin/hod-signatures/${encodeURIComponent(target)}`);
       const { data } = await api.get('/admin/hod-signatures');
       setHodDepartments(data.data.departments || []);
-      toast.success('HOD signature removed');
+      setFirstYearHodSignature(data.data.firstYearSignature || null);
+      toast.success(isFirstYear ? 'First-year HOD signature removed' : 'Department HOD signature removed');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to remove HOD signature');
     }
@@ -500,10 +547,10 @@ export default function ManageTimetable() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2 text-primary-700"><Calendar className="h-5 w-5" /><span className="text-sm font-semibold">Academic planning</span></div>
-          <h1 className="mt-1 text-2xl font-bold text-slate-800">Class Timetable</h1>
+          <h1 className="mt-1 text-2xl font-bold text-slate-800">Timetable</h1>
         </div>
-        {filtersReady && (
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
+          {filtersReady && (
             <button
               type="button"
               onClick={() => downloadAdminTimetablePdf({ academicYear, section: section._id, semester, term }).catch(error => toast.error(error.message || 'Failed to download timetable PDF'))}
@@ -511,17 +558,67 @@ export default function ManageTimetable() {
             >
               <Download className="h-4 w-4" />Download PDF
             </button>
-            <button type="button" onClick={() => openCreate()} className="btn-primary"><Plus className="h-4 w-4" />{TIMETABLE_MESSAGES.ADD_CLASS}</button>
-          </div>
-        )}
+          )}
+          {filtersReady && <button type="button" onClick={() => openCreate()} disabled={!settingsLoaded} className="btn-primary"><Plus className="h-4 w-4" />{TIMETABLE_MESSAGES.ADD_CLASS}</button>}
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3">
-          <h2 className="font-semibold text-slate-800">HOD Signatures</h2>
-          <p className="text-xs text-slate-500">Optional department-wise signatures for student, faculty, and admin timetable PDFs.</p>
+      <div className="flex flex-col gap-3 rounded-xl border border-primary-100 bg-primary-50/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-800">Period time slots</h2>
+          <p className="mt-0.5 text-xs text-slate-600">Set times by department and year. Slots are optional each day, so weekdays can have different class counts.</p>
         </div>
-        <form onSubmit={uploadHodSignature} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <button type="button" onClick={() => openPeriodSettings(null)} className="btn-secondary whitespace-nowrap">
+          <Settings2 className="h-4 w-4" />Set period timings
+        </button>
+      </div>
+
+      {settingsError && department && year && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{settingsError}</p>}
+
+      <details className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 hover:bg-slate-50">
+          <span>
+            <span className="block text-sm font-semibold text-slate-700">HOD signature settings</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Optional signatures for timetable PDFs</span>
+          </span>
+          {hodDepartmentsError && <span title={hodDepartmentsError} className="text-xs font-medium text-red-600">Signature API unavailable</span>}
+        </summary>
+        <div className="border-t border-slate-100 p-4">
+          <p className="mb-4 text-xs text-slate-500">First-year PDFs use one common HOD signature; other years use their department HOD signature.</p>
+        <div className="mb-5 rounded-xl border border-primary-100 bg-primary-50/40 p-4">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800">Common First-Year HOD</h3>
+              <p className="mt-1 text-xs text-slate-500">This signature appears on first-year timetable PDFs for every department.</p>
+            </div>
+            {firstYearHodSignature && (
+              <div className="flex items-center gap-2">
+                <img
+                  src={`${signaturePreviewUrl(firstYearHodSignature.imageUrl)}${firstYearHodSignature.imageUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(firstYearHodSignature.updatedAt || '')}`}
+                  alt="Common first-year HOD signature"
+                  className="h-10 w-20 object-contain"
+                />
+                <button type="button" onClick={() => deleteHodSignature('first-year', true)} className="rounded-lg p-2 text-red-500 hover:bg-red-50" title="Remove first-year HOD signature">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+          <form onSubmit={event => uploadHodSignature(event, 'first-year', firstYearHodFile, true)} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="label flex-1">
+              First-year HOD signature image
+              <input className="input mt-1" type="file" accept="image/png,image/jpeg" onChange={event => setFirstYearHodFile(event.target.files?.[0] || null)} />
+            </label>
+            <button type="submit" disabled={hodUploading || !firstYearHodFile} className="btn-primary whitespace-nowrap">
+              {hodUploading ? 'Uploading...' : firstYearHodSignature ? 'Replace signature' : 'Upload signature'}
+            </button>
+          </form>
+        </div>
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-slate-800">Department HODs</h3>
+          <p className="mt-1 text-xs text-slate-500">Used for department timetable PDFs in years 2–4.</p>
+        </div>
+        <form onSubmit={event => uploadHodSignature(event, hodDepartment, hodFile)} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <label className="label sm:w-64">
             Department
             <select className="input mt-1" value={hodDepartment} onChange={event => setHodDepartment(event.target.value)}>
@@ -567,19 +664,56 @@ export default function ManageTimetable() {
             ))}
           </div>
         )}
-      </div>
+        </div>
+      </details>
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6">
+        <div className="lg:col-span-6">
+          <h2 className="text-sm font-semibold text-slate-800">Choose filters to view or edit a timetable</h2>
+          <p className="mt-1 text-xs text-slate-500">Select the session, department, year, term, semester, and section. You can leave any day's slots empty; click a free slot to add a class or a scheduled class to edit it.</p>
+        </div>
         <label className="label">Session<select className="input mt-1" value={academicYear} onChange={event => resetFromAcademicYear(event.target.value)}><option value="">Select session</option>{academicYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <label className="label">Department<select className="input mt-1" value={department} disabled={!academicYear} onChange={event => resetFromDepartment(event.target.value)}><option value="">Select department</option>{departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
         <label className="label">Year<select className="input mt-1" value={year} disabled={!department} onChange={event => resetFromYear(event.target.value)}><option value="">Select year</option>{years.map(value => <option key={value} value={value}>{value === 1 ? '1st Year' : value === 2 ? '2nd Year' : value === 3 ? '3rd Year' : '4th Year'}</option>)}</select></label>
         <label className="label">Term<select className="input mt-1" value={term} disabled={!year} onChange={event => resetFromTerm(event.target.value)}><option value="july-december">July-December</option><option value="january-june">January-June</option></select></label>
           <label className="label">Semester<select className="input mt-1" value={semester} disabled={!year} onChange={event => resetFromSemester(event.target.value)}><option value="">Select semester</option>{semesters.map(value => <option key={value} value={value}>Semester {value}</option>)}</select></label>
           <label className="label">Section<select className="input mt-1" value={sectionName} disabled={!semester} onChange={event => resolveSelectedSection(event.target.value)}><option value="">Select section</option>{sections.map(value => <option key={value} value={value}>Section {value}</option>)}</select></label>
-        <div className="flex items-end text-sm text-slate-500">{entries.length} scheduled {entries.length === 1 ? 'class' : 'classes'}</div>
+        <div className="flex items-end text-sm text-slate-500">{entries.length} scheduled {entries.length === 1 ? 'entry' : 'entries'}</div>
       </div>
 
-      {filtersReady ? <TimetableGrid entries={entries} mode="admin" onEmptyCell={openCreate} onEntryClick={openEdit} /> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center text-sm text-slate-500">{TIMETABLE_MESSAGES.SELECT_ALL_FILTERS}</div>}
+      {filtersReady ? (
+        <>
+          <p className="text-xs text-slate-500">Click a period time on the left to edit its timing. Click an empty cell to add a class, or a class card to edit it.</p>
+          <TimetableGrid
+            entries={entries}
+            mode="admin"
+            timetableSettings={timetableSettings}
+            onEmptyCell={settingsLoaded ? openCreate : undefined}
+            onEntryClick={openEdit}
+            onTimeSlotClick={openPeriodSettings}
+          />
+        </>
+      ) : <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center text-sm text-slate-500">{TIMETABLE_MESSAGES.SELECT_ALL_FILTERS}</div>}
+
+      {showSettingsDialog && (
+        <TimetableSettingsDialog
+          departmentOptions={departmentOptions}
+          initialDepartment={department}
+          initialYear={year}
+          focusPeriod={settingsFocusPeriod}
+          onClose={() => {
+            setShowSettingsDialog(false);
+            setSettingsFocusPeriod(null);
+          }}
+          onSaved={settings => {
+            if (settings.department === department && Number(settings.year) === Number(year)) {
+              setTimetableSettings(settings);
+              setSettingsLoaded(true);
+              setSettingsError('');
+            }
+          }}
+        />
+      )}
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true">
@@ -686,7 +820,7 @@ export default function ManageTimetable() {
 
             {!editingEntry && <fieldset className="mt-5 rounded-xl border border-slate-200 p-4"><legend className="px-1 text-sm font-semibold text-slate-700">Repeat on days</legend><div className="grid gap-2 sm:grid-cols-5">{DAYS.map(day => <label key={day.value} className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={form.days.includes(day.value)} onChange={() => toggleDay(day.value)} />{day.label.slice(0, 3)}</label>)}</div></fieldset>}
 
-            <div className="mt-4 space-y-3">{(editingEntry ? [editingEntry.day] : form.days).map(day => <label key={day} className="label flex items-center justify-between gap-4"><span>{DAYS.find(item => item.value === Number(day))?.label} time</span><select className="input max-w-xs" value={form.daySlots[day] || 1} onChange={event => setDaySlot(day, event.target.value)}>{SLOT_OPTIONS.filter(([value]) => !isLab || LAB_START_SLOTS.includes(value)).map(([value, label]) => <option key={value} value={value}>{isLab ? `${slotLabel(value).split(' - ')[0]} - ${slotLabel(value + 1).split(' - ')[1]}` : label}</option>)}</select></label>)}</div>
+            <div className="mt-4 space-y-3">{(editingEntry ? [editingEntry.day] : form.days).map(day => <label key={day} className="label flex items-center justify-between gap-4"><span>{DAYS.find(item => item.value === Number(day))?.label} time</span><select className="input max-w-xs" value={form.daySlots[day] || 1} onChange={event => setDaySlot(day, event.target.value)}>{(isLab ? getLabStartSlots(timetableSettings) : timetableSettings.validSlotNumbers).map(value => <option key={value} value={value}>{isLab ? `${formatTime(timetableSettings.slots[String(value)].start)} - ${formatTime(timetableSettings.slots[String(value + 1)].end)}` : timetableSettings.slots[String(value)].label}</option>)}</select></label>)}</div>
 
             <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" onClick={closeModal} className="btn-secondary">Cancel</button>{editingEntry && <button type="button" onClick={handleDelete} disabled={saving} className="btn-danger"><Trash2 className="h-4 w-4" />Delete</button>}<button type="submit" disabled={saving || !form.subject} className="btn-primary">{saving ? 'Saving...' : <><Pencil className="h-4 w-4" />Save</>}</button></div>
           </form>

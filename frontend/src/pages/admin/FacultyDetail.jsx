@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../../api/axios';
 import { ArrowLeft, User, Pencil, Calendar, X, Trash2 } from 'lucide-react';
-import { getDepartmentLabel } from '../../constants/departments';
+import { getDepartmentLabel, getDepartmentValue } from '../../constants/departments';
 import TimetableGrid from '../../components/TimetableGrid';
-import timetableSlots from '../../../../shared/timetableSlots.json';
+import defaultTimetableSettings from '../../constants/timetableSlots';
+import { getLabStartSlots } from '../../utils/timetableSchedule';
 
 function Field({ label, value }) {
   return (
@@ -22,6 +23,10 @@ export default function FacultyDetail() {
   const [timetableOpen, setTimetableOpen] = useState(false);
   const [timetableLoading, setTimetableLoading] = useState(false);
   const [timetableEntries, setTimetableEntries] = useState([]);
+  const [timetableSettings, setTimetableSettings] = useState(defaultTimetableSettings);
+  const [timetableSettingsByScope, setTimetableSettingsByScope] = useState({});
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
   const [timetableOptions, setTimetableOptions] = useState({ subjects: [], rooms: [], faculty: [] });
   const [timetableSections, setTimetableSections] = useState([]);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -49,6 +54,7 @@ export default function FacultyDetail() {
         api.get('/timetable/admin/sections'),
       ]);
       setTimetableEntries(timetableRes.data.data.entries || []);
+      setTimetableSettingsByScope(timetableRes.data.data.timetableSettingsByScope || {});
       setTimetableAcademicYear(timetableRes.data.data.selectedAcademicYear || '');
       setTimetableSemester(timetableRes.data.data.selectedSemester ? String(timetableRes.data.data.selectedSemester) : '');
       setTimetableOptions(optionsRes.data.data);
@@ -98,6 +104,39 @@ export default function FacultyDetail() {
   const selectedSubject = timetableOptions.subjects.find(subject => String(subject._id) === String(form.subject));
   const isLab = selectedSubject?.type === 'lab';
   const selectedSection = timetableSections.find(section => String(section._id) === String(form.section));
+
+  useEffect(() => {
+    if (!selectedSection) {
+      setTimetableSettings(defaultTimetableSettings);
+      setSettingsLoading(false);
+      setSettingsError('');
+      return undefined;
+    }
+
+    const scopeKey = `${getDepartmentValue(selectedSection.department).toUpperCase()}:${Number(selectedSection.year)}`;
+    const existingSettings = timetableSettingsByScope[scopeKey];
+    if (existingSettings) {
+      setTimetableSettings(existingSettings);
+      setSettingsLoading(false);
+      setSettingsError('');
+      return undefined;
+    }
+
+    let active = true;
+    setSettingsLoading(true);
+    setSettingsError('');
+    api.get('/timetable/settings', { params: { department: selectedSection.department, year: selectedSection.year } })
+      .then(({ data }) => {
+        if (active) setTimetableSettings(data.data.settings);
+      })
+      .catch(error => {
+        if (active) setSettingsError(error.response?.data?.message || 'Failed to load period timings for this section');
+      })
+      .finally(() => {
+        if (active) setSettingsLoading(false);
+      });
+    return () => { active = false; };
+  }, [selectedSection?._id, timetableSettingsByScope]);
 
   const previewAndSave = async event => {
     event?.preventDefault();
@@ -255,6 +294,8 @@ export default function FacultyDetail() {
               <TimetableGrid
                 entries={timetableEntries}
                 mode="admin"
+                timetableSettings={timetableSettings}
+                timetableSettingsByScope={timetableSettingsByScope}
                 onEmptyCell={openCreate}
                 onEntryClick={openEdit}
               />
@@ -318,12 +359,13 @@ export default function FacultyDetail() {
                 </label>
                 <label className="label">
                   Start time
-                  <select className="input mt-1" value={form.startSlot} onChange={event => setForm(current => ({ ...current, startSlot: Number(event.target.value) }))}>
-                    {[1, 2, 3, 4, 5, 6, 7].map(slot => (
-                      <option key={slot} value={slot}>{timetableSlots.slots[String(slot)].label}</option>
+                  <select className="input mt-1" disabled={!selectedSection || settingsLoading || Boolean(settingsError)} value={form.startSlot} onChange={event => setForm(current => ({ ...current, startSlot: Number(event.target.value) }))}>
+                    {(isLab ? getLabStartSlots(timetableSettings) : timetableSettings.validSlotNumbers).map(slot => (
+                      <option key={slot} value={slot}>{timetableSettings.slots[String(slot)].label}</option>
                     ))}
                   </select>
                 </label>
+                {settingsError && <p role="alert" className="sm:col-span-2 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{settingsError}</p>}
                 {conflicts.length > 0 && (
                   <div className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">
                     {conflicts.map((message, index) => <p key={index}>{message}</p>)}
@@ -336,7 +378,7 @@ export default function FacultyDetail() {
                     </button>
                   )}
                   <button type="button" onClick={() => setEditorOpen(false)} className="btn-secondary">Cancel</button>
-                  <button type="submit" disabled={saving} className="btn-primary">{saving ? 'Saving...' : 'Save'}</button>
+                  <button type="submit" disabled={saving || settingsLoading || Boolean(settingsError) || !selectedSection} className="btn-primary">{saving ? 'Saving...' : 'Save'}</button>
                 </div>
               </form>
             )}

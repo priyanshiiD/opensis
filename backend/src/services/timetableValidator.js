@@ -7,10 +7,11 @@ const User = require('../models/User');
 const FacultyTeachingAssignment = require('../models/FacultyTeachingAssignment');
 const Section = require('../models/Section');
 const Room = require('../models/Room');
-const slotConfig = require('../../../shared/timetableSlots.json');
+const defaultSlotConfig = require('../../../shared/timetableSlots.json');
 const academicConfig = require('../../../shared/academicConfig.json');
 const roomConfig = require('../../../shared/roomConfig.json');
-const { departmentLabel, isDepartmentActive } = require('../utils/departments');
+const { departmentLabel, isDepartmentActive, normalizeDepartment } = require('../utils/departments');
+const { getTimetableSettingsByScope } = require('./timetableSettings');
 
 const getId = value => (value?._id || value)?.toString();
 
@@ -40,19 +41,40 @@ const formatTime = value => {
   const hour = rawHour % 12 || 12;
   return `${hour}:${String(rawMinute).padStart(2, '0')} ${suffix}`;
 };
-const timeRange = entry => {
+const toMinutes = value => {
+  const [hours, minutes] = String(value || '').split(':').map(Number);
+  return hours * 60 + minutes;
+};
+const timeRange = (entry, slotConfig) => {
   const start = Number(entry.startSlot || entry.slots?.[0]);
   const end = start + Number(entry.slotCount || entry.slots?.length || 1) - 1;
   return `${formatTime(slotConfig.slots[String(start)]?.start)}-${formatTime(slotConfig.slots[String(end)]?.end)}`;
 };
+const settingsForEntry = (entry, settingsByScope, fallback) => {
+  const section = entry.section || {};
+  const department = normalizeDepartment(section.department).toUpperCase();
+  return settingsByScope[`${department}:${Number(section.year)}`] || fallback;
+};
+const timeSegments = (entry, settings) => {
+  const start = Number(entry.startSlot || entry.slots?.[0]);
+  const count = Number(entry.slotCount || entry.slots?.length || 1);
+  return Array.from({ length: count }, (_, index) => {
+    const period = settings.slots[String(start + index)];
+    return period ? { start: toMinutes(period.start), end: toMinutes(period.end) } : null;
+  }).filter(Boolean);
+};
+const timeConflicts = (left, leftSettings, right, rightSettings) => {
+  const leftSegments = timeSegments(left, leftSettings);
+  const rightSegments = timeSegments(right, rightSettings);
+  return leftSegments.some(a => rightSegments.some(b => a.start < b.end && b.start < a.end));
+};
 const roomName = room => room?.name || (room?.building && room?.roomNo ? `${room.building}-${room.roomNo}` : 'Selected room');
 const facultyName = faculty => faculty?.name || faculty?.email || `Faculty ${getId(faculty) || 'unknown'}`;
 
-const conflictQuery = (data, slots, resource) => ({
+const conflictQuery = (data, resource) => ({
   [resource]: data[resource],
   day: data.day,
   academicYear: data.academicYear,
-  slots: { $in: slots },
   ...withoutExcludedEntry(data.excludeId),
 });
 
@@ -72,7 +94,7 @@ const duplicateKeyMessage = error => {
   return 'Timetable conflict: another entry already occupies this slot.';
 };
 
-async function validateEntry(data, excludeId = null) {
+async function validateEntry(data, excludeId = null, slotConfig = defaultSlotConfig) {
   const errors = [];
   const badRequestErrors = [];
   const addError = (message, badRequest = false) => {
@@ -86,7 +108,7 @@ async function validateEntry(data, excludeId = null) {
   let slots = [];
 
   if (!Number.isInteger(startSlot) || !slotConfig.validSlotNumbers.includes(startSlot)) {
-    addError('Slot range error: startSlot must be between 1 and 7.');
+    addError(`Slot range error: startSlot must be between 1 and ${slotConfig.validSlotNumbers.length}.`);
   }
   if (!slotConfig.validDays.includes(Number(data.day))) {
     addError('Day error: day must be between Monday (1) and Friday (5).');
@@ -186,8 +208,9 @@ async function validateEntry(data, excludeId = null) {
       ? Array.from({ length: slotCount }, (_, index) => startSlot + index)
       : [];
   }
-  if (slots.length && slots[slots.length - 1] > 7) {
-    addError('Slot range error: the timetable entry cannot extend beyond 4:00 PM - 5:00 PM.');
+  if (slots.length && !slotConfig.validSlotNumbers.includes(slots[slots.length - 1])) {
+    const lastPeriod = slotConfig.slots[String(slotConfig.validSlotNumbers.length)];
+    addError(`Slot range error: the entry must fit within the ${slotConfig.validSlotNumbers.length} periods configured for this schedule${lastPeriod?.label ? ` (ends by ${lastPeriod.label})` : ''}.`);
   }
   if (!section) addError('Section error: the selected section does not exist.');
   if (!room) addError('Room error: the selected room does not exist.', true);
@@ -209,7 +232,19 @@ async function validateEntry(data, excludeId = null) {
 
   if (subjectKind === 'lab') {
     if (requestedSlotCount !== null && requestedSlotCount !== 2) addError('Lab rule: a lab must occupy exactly 2 slots.');
-    if (startSlot === 3) addError('Lab rule: a lab cannot start at slot 3 because it would cross lunch.');
+    const firstPeriod = slotConfig.slots[String(startSlot)];
+    const lastPeriod = slotConfig.slots[String(startSlot + 1)];
+    const lunchStart = toMinutes(slotConfig.lunch?.start);
+    const lunchEnd = toMinutes(slotConfig.lunch?.end);
+    if (
+      firstPeriod
+      && lastPeriod
+      && lunchEnd > lunchStart
+      && lunchStart < toMinutes(lastPeriod.end)
+      && lunchEnd > toMinutes(firstPeriod.start)
+    ) {
+      addError('Lab rule: a lab cannot overlap the configured lunch break.');
+    }
     if (data.batch === null || data.batch === undefined || data.batch === '') {
       addError('Lab rule: a lab entry must specify a batch.');
     }
@@ -241,13 +276,12 @@ async function validateEntry(data, excludeId = null) {
       ],
       day: data.day,
       academicYear: data.academicYear,
-      slots: { $in: slots },
       ...withoutExcludedEntry(excludeId),
     };
 
-    const [facultyConflicts, roomConflicts, sectionConflicts] = await Promise.all([
+    const [facultyCandidates, roomCandidates, sectionConflicts] = await Promise.all([
       loadConflicts(facultyConflictQuery),
-      loadConflicts(conflictQuery(entry, slots, 'room')),
+      loadConflicts(conflictQuery(entry, 'room')),
       subjectKind === 'theory'
         ? loadConflicts({ section: data.section, academicYear: data.academicYear, day: data.day, slots: { $in: slots }, ...withoutExcludedEntry(excludeId) })
         : loadConflicts({
@@ -259,6 +293,17 @@ async function validateEntry(data, excludeId = null) {
           ...withoutExcludedEntry(excludeId),
         }),
     ]);
+    const settingsByScope = await getTimetableSettingsByScope([
+      ...facultyCandidates,
+      ...roomCandidates,
+      ...sectionConflicts,
+    ]);
+    const facultyConflicts = facultyCandidates.filter(conflict =>
+      timeConflicts(entry, slotConfig, conflict, settingsForEntry(conflict, settingsByScope, slotConfig))
+    );
+    const roomConflicts = roomCandidates.filter(conflict =>
+      timeConflicts(entry, slotConfig, conflict, settingsForEntry(conflict, settingsByScope, slotConfig))
+    );
 
     facultyConflicts.forEach(conflict => {
       const conflictFaculties = [
@@ -270,21 +315,21 @@ async function validateEntry(data, excludeId = null) {
       const matchedTargetIds = targetFacultyIds.filter(id => conflictUserIds.includes(id));
       if (matchedTargetIds.length === 0) {
         errors.push(
-          `${facultyName(conflict.faculty)} is already assigned on ${dayLabel(conflict.day)} ${timeRange(conflict)} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
+          `${facultyName(conflict.faculty)} is already assigned on ${dayLabel(conflict.day)} ${timeRange(conflict, settingsForEntry(conflict, settingsByScope, slotConfig))} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
         );
       } else {
         matchedTargetIds.forEach(id => {
           const matchedDoc = conflictFaculties.find(f => (f._id || f).toString() === id);
           const fName = facultyName(matchedDoc) || facultyName(conflict.faculty);
           errors.push(
-            `${fName} is already assigned on ${dayLabel(conflict.day)} ${timeRange(conflict)} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
+            `${fName} is already assigned on ${dayLabel(conflict.day)} ${timeRange(conflict, settingsForEntry(conflict, settingsByScope, slotConfig))} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
           );
         });
       }
     });
 
     roomConflicts.forEach(conflict => errors.push(
-      `${roomName(conflict.room)} is already allocated on ${dayLabel(conflict.day)} ${timeRange(conflict)} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
+      `${roomName(conflict.room)} is already allocated on ${dayLabel(conflict.day)} ${timeRange(conflict, settingsForEntry(conflict, settingsByScope, slotConfig))} to ${describeSection(conflict)} (Subject: ${describeSubject(conflict)}).`,
     ));
     sectionConflicts.forEach(conflict => {
       if (subjectKind === 'theory') {

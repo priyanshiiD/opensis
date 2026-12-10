@@ -10,7 +10,7 @@ const timetableEntrySchema = new mongoose.Schema({
   section: { type: mongoose.Schema.Types.ObjectId, ref: 'Section', required: true },
   batch: { type: String, trim: true, default: null },
   day: { type: Number, required: true, enum: slotConfig.validDays },
-  startSlot: { type: Number, required: true, enum: slotConfig.validSlotNumbers },
+  startSlot: { type: Number, required: true, min: 1, max: slotConfig.maxPeriods },
   slotCount: { type: Number, required: true, enum: [1, 2] },
   slots: { type: [Number], required: true },
   subject: { type: mongoose.Schema.Types.ObjectId, refPath: 'subjectType', required: true },
@@ -83,10 +83,7 @@ timetableEntrySchema.pre('validate', async function calculateAndValidateSlots() 
   if (subjectKind === 'lab' && (this.batch === null || this.batch === undefined)) {
     this.invalidate('batch', 'Lab entries must target a section batch');
   }
-  if (this.slotCount === 2 && this.startSlot === 3) {
-    this.invalidate('startSlot', 'A lab cannot cross the lunch break');
-  }
-  if (Number.isInteger(this.startSlot) && Number.isInteger(this.slotCount) && this.startSlot + this.slotCount - 1 > 7) {
+  if (Number.isInteger(this.startSlot) && Number.isInteger(this.slotCount) && this.startSlot + this.slotCount - 1 > slotConfig.maxPeriods) {
     this.invalidate('startSlot', 'The entry must fit within the college timetable');
   }
   if (subjectKind === 'theory' && this.faculties && this.faculties.length > 1) {

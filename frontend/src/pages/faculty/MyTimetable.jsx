@@ -11,13 +11,18 @@ import { useAuth } from '../../context/AuthContext';
 export default function FacultyTimetable() {
   const { selectedSession, selectedTerm } = useAuth();
   const [entries, setEntries] = useState([]);
+  const [timetableSettingsByScope, setTimetableSettingsByScope] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     api.get('/timetable/me/faculty')
-      .then(({ data }) => { if (active) setEntries(data.data.entries || []); })
+      .then(({ data }) => {
+        if (!active) return;
+        setEntries(data.data.entries || []);
+        setTimetableSettingsByScope(data.data.timetableSettingsByScope || {});
+      })
       .catch(() => { if (active) toast.error('Failed to load timetable'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -38,7 +43,7 @@ export default function FacultyTimetable() {
       <TodayClasses role="faculty" timetablePath="/faculty/timetable" />
 
       {!entries.length && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{TIMETABLE_MESSAGES.NO_CLASSES_ASSIGNED}</div>}
-      <TimetableGrid entries={entries} mode="faculty" />
+      <TimetableGrid entries={entries} mode="faculty" timetableSettingsByScope={timetableSettingsByScope} />
     </div>
   );
 }

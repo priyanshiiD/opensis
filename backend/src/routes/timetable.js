@@ -7,8 +7,10 @@ router.get('/me/student', authenticate, authorize('student'), studentCtrl.getMyT
 router.get('/me/faculty', authenticate, authorize('faculty'), ctrl.getMyFacultyEntries);
 router.get('/me/today', authenticate, authorize('student', 'faculty'), ctrl.getToday);
 router.get('/me/pdf', authenticate, authorize('student', 'faculty'), ctrl.downloadMyPdf);
+router.get('/settings', authenticate, ctrl.getSettings);
 
 router.use(authenticate, authorize('admin'));
+router.put('/settings', ctrl.updateSettings);
 router.get('/options', ctrl.getOptions);
 router.get('/admin/sections', ctrl.getAdminSections);
 router.get('/admin/pdf', ctrl.downloadAdminPdf);

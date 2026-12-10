@@ -85,7 +85,7 @@ const adminNav = [
   { path: "/admin/complaints", label: "Complaints", icon: AlertCircle },
   { path: "/admin/exam-schedule", label: "Exam Timetable", icon: Calendar },
   { path: "/admin/admit-cards", label: "Admit Cards", icon: ClipboardList },
-  { path: "/admin/timetable", label: "Class Timetable", icon: Calendar },
+  { path: "/admin/timetable", label: "Timetable", icon: Calendar },
 ];
 
 const studentNav = [

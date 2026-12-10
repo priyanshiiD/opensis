@@ -2,8 +2,9 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
-import { TIMETABLE_SLOTS } from '../../constants/timetableSlots';
+import defaultTimetableSettings from '../../constants/timetableSlots';
 import { getDepartmentLabel } from '../../constants/departments';
+import { getTimetableSettingsForEntry } from '../../utils/timetableSchedule';
 import {
   BarChart3,
   Bell,
@@ -35,12 +36,12 @@ const todayDateLabel = () =>
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
 
-const slotTimeLabel = (entry) => {
+const slotTimeLabel = (entry, settings) => {
   const start = Number(entry.startSlot ?? entry.slots?.[0] ?? 0);
   const count = Number(entry.slotCount ?? entry.slots?.length ?? 1);
   const end = start + count - 1;
-  const s = TIMETABLE_SLOTS[start];
-  const e = TIMETABLE_SLOTS[end];
+  const s = settings.slots[String(start)];
+  const e = settings.slots[String(end)];
   if (!s) return '';
   return `${s.start}–${e?.end ?? s.end}`;
 };
@@ -129,9 +130,9 @@ const CLASS_ACCENTS = [
   { ring: 'border-l-sky-400',    timeBg: 'bg-sky-50 text-sky-700',       pill: 'bg-sky-100 text-sky-700'      },
 ];
 
-function TodayClassCard({ entry, index }) {
+function TodayClassCard({ entry, index, settings }) {
   const ac = CLASS_ACCENTS[index % CLASS_ACCENTS.length];
-  const time = slotTimeLabel(entry);
+  const time = slotTimeLabel(entry, settings);
   const sec = sectionLabel(entry.section);
   return (
     <div className={`flex items-center gap-4 rounded-xl border border-slate-200 border-l-4 ${ac.ring} bg-white px-4 py-3.5 shadow-sm transition-all hover:shadow-md hover:-translate-y-px`}>
@@ -257,6 +258,7 @@ export default function FacultyDashboard() {
 
   // ── Timetable state ────────────────────────────────────────────────────────
   const [timetableEntries, setTimetableEntries] = useState([]);
+  const [timetableSettingsByScope, setTimetableSettingsByScope] = useState({});
   const [timetableLoading, setTimetableLoading] = useState(true);
 
   const todayDay  = useMemo(() => new Date().getDay(), []);
@@ -273,7 +275,10 @@ export default function FacultyDashboard() {
   useEffect(() => {
     setTimetableLoading(true);
     api.get('/timetable/me/faculty')
-      .then(({ data }) => setTimetableEntries(data?.data?.entries || []))
+      .then(({ data }) => {
+        setTimetableEntries(data?.data?.entries || []);
+        setTimetableSettingsByScope(data?.data?.timetableSettingsByScope || {});
+      })
       .catch(() => {})
       .finally(() => setTimetableLoading(false));
   }, [selectedSession, selectedTerm]);
@@ -527,7 +532,7 @@ export default function FacultyDashboard() {
           </div>
         ) : (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
-            {todayClasses.map((entry, idx) => <TodayClassCard key={entry._id} entry={entry} index={idx} />)}
+            {todayClasses.map((entry, idx) => <TodayClassCard key={entry._id} entry={entry} index={idx} settings={getTimetableSettingsForEntry(entry, timetableSettingsByScope, defaultTimetableSettings)} />)}
             <div className="pt-1 text-right">
               <Link to="/faculty/timetable" className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors">
                 View full week timetable →

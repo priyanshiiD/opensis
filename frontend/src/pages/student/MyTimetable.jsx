@@ -6,11 +6,13 @@ import TimetableGrid from '../../components/TimetableGrid';
 import { downloadTimetablePdf } from '../../utils/downloadTimetablePdf';
 import { TIMETABLE_MESSAGES } from '../../constants/timetableMessages';
 import { useAuth } from '../../context/AuthContext';
+import defaultTimetableSettings from '../../constants/timetableSlots';
 
 export default function MyTimetable() {
   const { selectedSession, selectedTerm } = useAuth();
   const [entries, setEntries] = useState([]);
   const [studentBatch, setStudentBatch] = useState('');
+  const [timetableSettings, setTimetableSettings] = useState(defaultTimetableSettings);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,6 +23,7 @@ export default function MyTimetable() {
         if (!active) return;
         setEntries(data.data.entries || []);
         setStudentBatch(data.data.student?.batch || '');
+        setTimetableSettings(data.data.timetableSettings || defaultTimetableSettings);
       })
       .catch(() => { if (active) toast.error('Failed to load timetable'); })
       .finally(() => { if (active) setLoading(false); });
@@ -37,7 +40,7 @@ export default function MyTimetable() {
       </div>
       {!entries.length && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{TIMETABLE_MESSAGES.NO_CLASSES_ASSIGNED}</div>}
       {!studentBatch && <p className="text-xs text-slate-500">{TIMETABLE_MESSAGES.BATCH_MISSING_NOTICE}</p>}
-      <TimetableGrid entries={entries} mode="student" studentBatch={studentBatch} />
+      <TimetableGrid entries={entries} mode="student" studentBatch={studentBatch} timetableSettings={timetableSettings} />
     </div>
   );
 }

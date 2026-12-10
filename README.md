@@ -80,6 +80,11 @@ Open [http://localhost:5173](http://localhost:5173).
 
 The frontend proxies `/api`, `/uploads`, and `/docs` to `http://localhost:5000`.
 
+Admins can configure period start/end times, durations, and lunch timing for
+each department and class year from the **Timetable** page. Theory entries
+occupy one period and labs occupy two consecutive periods. A scope without
+custom timings continues to use the existing/default schedule until configured.
+
 ---
 
 ## Academic Session and Term
@@ -113,7 +118,8 @@ fetched again.
 - Faculty management: enrollment, bulk upload, edit, detail view
 - Subjects and labs: session-aware schemes, credits, marks distribution,
   electives, and faculty teaching assignments
-- Class Timetable: session, term, semester, section, room, and batch aware
+- Timetable: session, term, semester, section, room, and batch aware class and
+  lab scheduling with configurable period times
 - Exam Timetable: upload and manage files by session, term, and exam type
   (`End Semester`, `Mid Semester 1`, `Mid Semester 2`)
 - Admit Cards: select session, term, branch, and semester; generate all cards,

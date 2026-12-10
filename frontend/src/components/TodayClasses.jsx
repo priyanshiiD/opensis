@@ -13,9 +13,9 @@ import api from '../api/axios';
 import slotConfig from '../../../shared/timetableSlots.json';
 import { TIMETABLE_MESSAGES } from '../constants/timetableMessages';
 import { useAuth } from '../context/AuthContext';
+import { getTimetableSettingsForEntry } from '../utils/timetableSchedule';
 
 // ─── Slot helpers ─────────────────────────────────────────────────────────────
-const SLOTS = slotConfig.slots;
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const toMin = (hhmm) => {
@@ -32,17 +32,17 @@ const fmt12 = (hhmm) => {
   return `${hour}:${String(m).padStart(2, '0')} ${ampm}`;
 };
 
-const entryTimes = (entry) => {
+const entryTimes = (entry, settings) => {
   const startSlot = Number(entry.startSlot || entry.slots?.[0]);
   const slotCount = Number(entry.slotCount || entry.slots?.length || 1);
   const endSlot = startSlot + slotCount - 1;
-  const start = SLOTS[startSlot]?.start || '';
-  const end = SLOTS[endSlot]?.end || '';
+  const start = settings.slots[String(startSlot)]?.start || '';
+  const end = settings.slots[String(endSlot)]?.end || '';
   return { start, end, startMin: toMin(start), endMin: toMin(end) };
 };
 
-const timeRange = (entry) => {
-  const { start, end } = entryTimes(entry);
+const timeRange = (entry, settings) => {
+  const { start, end } = entryTimes(entry, settings);
   return `${fmt12(start)} \u2013 ${fmt12(end)}`;
 };
 
@@ -52,8 +52,8 @@ const nowIST = () => {
   return ist.getHours() * 60 + ist.getMinutes();
 };
 
-const classStatus = (entry, isFirst) => {
-  const { startMin, endMin } = entryTimes(entry);
+const classStatus = (entry, isFirst, settings) => {
+  const { startMin, endMin } = entryTimes(entry, settings);
   const now = nowIST();
   if (now >= startMin && now < endMin) return 'ongoing';
   if (now >= endMin) return 'done';
@@ -67,9 +67,10 @@ const sectionLabel = (section) => {
   return `${section.department || ''} ${yrs[section.year] || section.year || ''} Yr - ${section.sectionName || ''}`.trim();
 };
 
-const nextClassMsg = (nextClass) => {
+const nextClassMsg = (nextClass, settingsByScope, fallbackSettings) => {
   if (!nextClass) return null;
-  const { start } = entryTimes(nextClass);
+  const settings = getTimetableSettingsForEntry(nextClass, settingsByScope, fallbackSettings);
+  const { start } = entryTimes(nextClass, settings);
   return TIMETABLE_MESSAGES.NEXT_CLASS(DAYS[nextClass.day] || '', fmt12(start));
 };
 
@@ -203,9 +204,11 @@ export default function TodayClasses({ role = 'faculty', timetablePath = '/facul
   if (!data) return null;
 
   const { dayName, isWeekend, entries = [], batchMissing, nextClass } = data;
+  const fallbackSettings = data.timetableSettings || { ...slotConfig };
+  const settingsByScope = data.timetableSettingsByScope || {};
 
   if (isWeekend) {
-    const nextMsg = nextClassMsg(nextClass);
+    const nextMsg = nextClassMsg(nextClass, settingsByScope, fallbackSettings);
     return (
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
@@ -231,7 +234,7 @@ export default function TodayClasses({ role = 'faculty', timetablePath = '/facul
   }
 
   if (!entries.length) {
-    const nextMsg = nextClassMsg(nextClass);
+    const nextMsg = nextClassMsg(nextClass, settingsByScope, fallbackSettings);
     return (
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
@@ -256,13 +259,13 @@ export default function TodayClasses({ role = 'faculty', timetablePath = '/facul
   }
 
   const upcomingEntries = entries
-    .filter((e) => classStatus(e, false) !== 'done')
-    .sort((a, b) => entryTimes(a).startMin - entryTimes(b).startMin);
+    .filter((entry) => classStatus(entry, false, getTimetableSettingsForEntry(entry, settingsByScope, fallbackSettings)) !== 'done')
+    .sort((a, b) => entryTimes(a, getTimetableSettingsForEntry(a, settingsByScope, fallbackSettings)).startMin - entryTimes(b, getTimetableSettingsForEntry(b, settingsByScope, fallbackSettings)).startMin);
   const firstUpcoming = upcomingEntries[0] || null;
 
   const enriched = entries.map((entry) => {
     const isFirst = firstUpcoming && entry._id === firstUpcoming._id;
-    return { entry, status: classStatus(entry, isFirst) };
+    return { entry, status: classStatus(entry, isFirst, getTimetableSettingsForEntry(entry, settingsByScope, fallbackSettings)) };
   });
 
   return (
@@ -303,7 +306,7 @@ export default function TodayClasses({ role = 'faculty', timetablePath = '/facul
               className={`flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 px-4 py-3 transition-colors ${cfg.rowCls}`}
             >
               <span className={`text-xs flex-shrink-0 w-full sm:w-36 ${cfg.timeCls}`}>
-                {timeRange(entry)}
+                {timeRange(entry, getTimetableSettingsForEntry(entry, settingsByScope, fallbackSettings))}
               </span>
 
               <div className="flex-1 min-w-0">

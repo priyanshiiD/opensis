@@ -9,6 +9,7 @@ const { preprocessSignatureImage } = require('../utils/signatureImage');
 const { normalizeDepartment, refreshDepartmentDirectory } = require('../utils/departments');
 
 const normalizeKey = value => String(value || '').trim();
+const FIRST_YEAR_HOD_KEY = 'FIRST_YEAR';
 
 const getDatabaseDepartments = async () => {
   const directory = await refreshDepartmentDirectory();
@@ -34,9 +35,9 @@ const getDatabaseDepartments = async () => {
   return [...departments.values()].sort((left, right) => left.name.localeCompare(right.name));
 };
 
-const serializeSignature = (signature) => signature ? {
+const serializeSignature = (signature, label = signature?.department) => signature ? {
   department: signature.department,
-  departmentLabel: signature.department,
+  departmentLabel: label,
   imageUrl: signature.imageUrl,
   fileName: signature.fileName,
   contentType: signature.contentType,
@@ -49,6 +50,9 @@ exports.listSignatures = async (req, res) => {
     const departments = await getDatabaseDepartments();
     const signatures = await HODSignature.find().lean();
     const byDepartment = new Map(signatures.map(item => [normalizeKey(item.department), serializeSignature(item)]));
+    const firstYearSignature = byDepartment.has(FIRST_YEAR_HOD_KEY)
+      ? serializeSignature(signatures.find(item => item.department === FIRST_YEAR_HOD_KEY), 'First-Year HOD')
+      : null;
     res.json({
       success: true,
       data: {
@@ -59,6 +63,7 @@ exports.listSignatures = async (req, res) => {
           departmentLabel: department.name,
           signature: byDepartment.get(department.id) || null,
         })),
+        firstYearSignature,
       },
     });
   } catch (error) {
@@ -68,9 +73,10 @@ exports.listSignatures = async (req, res) => {
 
 exports.uploadSignature = async (req, res) => {
   try {
-    const department = normalizeKey(req.params.department);
+    const isFirstYear = normalizeKey(req.params.department).toLowerCase() === 'first-year';
+    const department = isFirstYear ? FIRST_YEAR_HOD_KEY : normalizeDepartment(req.params.department).toUpperCase();
     const departments = await getDatabaseDepartments();
-    if (!departments.some(item => item.id === department)) {
+    if (!isFirstYear && !departments.some(item => item.id === department)) {
       return res.status(400).json({ success: false, message: 'Invalid department.' });
     }
     if (!req.file) {
@@ -115,7 +121,10 @@ exports.uploadSignature = async (req, res) => {
       await FileAsset.findByIdAndDelete(existing.assetId).catch(() => {});
     }
 
-    res.json({ success: true, data: { signature: serializeSignature(signature) } });
+    res.json({
+      success: true,
+      data: { signature: serializeSignature(signature, isFirstYear ? 'First-Year HOD' : department) },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -123,9 +132,10 @@ exports.uploadSignature = async (req, res) => {
 
 exports.deleteSignature = async (req, res) => {
   try {
-    const department = normalizeKey(req.params.department);
+    const isFirstYear = normalizeKey(req.params.department).toLowerCase() === 'first-year';
+    const department = isFirstYear ? FIRST_YEAR_HOD_KEY : normalizeDepartment(req.params.department).toUpperCase();
     const departments = await getDatabaseDepartments();
-    if (!departments.some(item => item.id === department)) {
+    if (!isFirstYear && !departments.some(item => item.id === department)) {
       return res.status(400).json({ success: false, message: 'Invalid department.' });
     }
 

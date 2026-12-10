@@ -16,9 +16,9 @@ export const TIMETABLE_MESSAGES = {
   NO_FACULTY_ASSIGNED: "No faculty is assigned to this subject. Please assign faculty under Subjects & Labs.",
   DURATION_LAB: "2 slots (lab)",
   DURATION_THEORY: "1 slot (theory)",
-  ADD_CLASS: "Add Class",
+  ADD_CLASS: "Add Timetable Entry",
   EDIT_TIMETABLE_ENTRY: "Edit Timetable Entry",
-  ADD_TIMETABLE_CLASS: "Add Timetable Class",
+  ADD_TIMETABLE_CLASS: "Add Timetable Entry",
 };
 
 export default TIMETABLE_MESSAGES;

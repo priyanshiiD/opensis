@@ -10,6 +10,13 @@ const FacultyTeachingAssignment = require('../models/FacultyTeachingAssignment')
 const { validateEntry, duplicateKeyMessage } = require('../services/timetableValidator');
 const { getStudentTimetable, getFacultyTimetable, getTodayTimetable } = require('../services/timetableData');
 const { createTimetablePdf, cleanFilenamePart } = require('../utils/timetablePdf');
+const { departmentValues } = require('../utils/departments');
+const {
+  getTimetableSettings,
+  getTimetableSettingsByScope,
+  validateTimetableSettings,
+  saveTimetableSettings,
+} = require('../services/timetableSettings');
 
 const populateEntry = query => query
   .populate('section', 'department year sectionName batches')
@@ -64,6 +71,25 @@ const normalizeEntries = body => {
   if (Array.isArray(body.entries)) return body.entries;
   return [{ ...body, entries: undefined }];
 };
+
+const getSettingsForEntry = async entry => {
+  const sectionValue = entry.section;
+  const populatedSection = sectionValue && typeof sectionValue === 'object' && sectionValue.department
+    ? sectionValue
+    : null;
+  if (!populatedSection && !mongoose.isValidObjectId(sectionValue?._id || sectionValue)) {
+    return getTimetableSettings();
+  }
+  const section = populatedSection || await Section.findById(sectionValue?._id || sectionValue)
+    .select('department year').lean();
+  return section
+    ? getTimetableSettings(section.department, section.year)
+    : getTimetableSettings();
+};
+
+const getSettingsByEntryScope = async entries => Promise.all(
+  entries.map(entry => getSettingsForEntry(entry))
+);
 
 const withCalculatedSlots = (entry, validation) => {
   const faculties = Array.isArray(entry.faculties) && entry.faculties.length > 0
@@ -158,6 +184,71 @@ exports.getOptions = async (req, res) => {
   }
 };
 
+exports.getSettings = async (req, res) => {
+  try {
+    const settings = await getTimetableSettings(req.query.department, req.query.year);
+    return res.json({ success: true, data: { settings } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.updateSettings = async (req, res) => {
+  try {
+    const result = validateTimetableSettings(req.body);
+    if (!result.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please correct the timetable period times.',
+        errors: result.errors,
+      });
+    }
+    const sections = await Section.find({
+      department: { $in: departmentValues(result.settings.department) },
+      year: result.settings.year,
+    }).select('_id').lean();
+    const sectionIds = sections.map(section => section._id);
+    if (sectionIds.length) {
+      const entries = await TimetableEntry.find({ section: { $in: sectionIds } })
+        .select('startSlot slotCount subjectType').lean();
+      const periodCount = result.settings.validSlotNumbers.length;
+      const invalidEntry = entries.find(entry =>
+        Number(entry.startSlot) + Number(entry.slotCount || 1) - 1 > periodCount
+      );
+      if (invalidEntry) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot reduce the period count: an existing timetable entry uses period ${invalidEntry.startSlot + Number(invalidEntry.slotCount || 1) - 1}. Move or remove that entry first.`,
+        });
+      }
+      const toMinutes = value => {
+        const [hours, minutes] = String(value || '').split(':').map(Number);
+        return hours * 60 + minutes;
+      };
+      const lunchStart = toMinutes(result.settings.lunch.start);
+      const lunchEnd = toMinutes(result.settings.lunch.end);
+      const invalidLab = entries.find(entry => {
+        if (entry.subjectType !== 'Lab') return false;
+        const firstPeriod = result.settings.slots[String(entry.startSlot)];
+        const lastPeriod = result.settings.slots[String(Number(entry.startSlot) + Number(entry.slotCount || 1) - 1)];
+        return firstPeriod && lastPeriod
+          && lunchStart < toMinutes(lastPeriod.end)
+          && lunchEnd > toMinutes(firstPeriod.start);
+      });
+      if (invalidLab) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot move lunch to this time: an existing lab in period ${invalidLab.startSlot} would overlap it. Move that lab first.`,
+        });
+      }
+    }
+    await saveTimetableSettings(result.settings);
+    return res.json({ success: true, data: { settings: result.settings } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.getAdminSections = async (req, res) => {
   try {
     const sections = await Section.find().sort({ department: 1, year: 1, sectionName: 1 })
@@ -192,6 +283,7 @@ exports.getFacultyEntriesForAdmin = async (req, res) => {
       data: {
         profile,
         ...timetable,
+        timetableSettingsByScope: await getTimetableSettingsByScope(timetable.entries),
       },
     });
   } catch (error) {
@@ -207,7 +299,23 @@ exports.getToday = async (req, res) => {
       semester: req.academicSemester,
     });
     if (!data) return res.status(404).json({ success: false, message: 'Student profile not found' });
-    return res.json({ success: true, data });
+    const timetableSettings = req.user.role === 'faculty'
+      ? null
+      : await getTimetableSettings(data.studentSection?.department, data.studentSection?.year);
+    const timetableSettingsByScope = req.user.role === 'faculty'
+      ? await getTimetableSettingsByScope([
+        ...(data.entries || []),
+        ...(data.nextClass ? [data.nextClass] : []),
+      ])
+      : undefined;
+    return res.json({
+      success: true,
+      data: {
+        ...data,
+        ...(timetableSettings ? { timetableSettings } : {}),
+        ...(timetableSettingsByScope ? { timetableSettingsByScope } : {}),
+      },
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -235,9 +343,10 @@ exports.validateEntriesPreview = async (req, res) => {
       return res.status(400).json({ success: false, message: 'At least one timetable entry is required', errors: [] });
     }
 
-    const results = await Promise.all(entries.map(async entry => ({
+    const settingsByEntry = await getSettingsByEntryScope(entries);
+    const results = await Promise.all(entries.map(async (entry, index) => ({
       day: entry.day,
-      ...(await validateEntry(entry, entry.excludeId || null)),
+      ...(await validateEntry(entry, entry.excludeId || null, settingsByEntry[index])),
     })));
     const errors = results.flatMap(result =>
       result.errors.map(message => ({ day: result.day, message }))
@@ -260,9 +369,10 @@ exports.createEntries = async (req, res) => {
     const entries = normalizeEntries(req.body);
     if (!entries.length) return res.status(400).json({ success: false, message: 'At least one timetable entry is required' });
 
-    const results = await Promise.all(entries.map(async entry => ({
+    const settingsByEntry = await getSettingsByEntryScope(entries);
+    const results = await Promise.all(entries.map(async (entry, index) => ({
       day: entry.day,
-      ...(await validateEntry(entry)),
+      ...(await validateEntry(entry, null, settingsByEntry[index])),
     })));
     if (results.some(result => result.errors.length)) return conflictResponse(res, results);
 
@@ -283,7 +393,8 @@ exports.updateEntry = async (req, res) => {
     const existing = await TimetableEntry.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ success: false, message: 'Timetable entry not found' });
     const data = { ...existing, ...req.body, _id: undefined };
-    const validation = await validateEntry(data, req.params.id);
+    const timetableSettings = await getSettingsForEntry(data);
+    const validation = await validateEntry(data, req.params.id, timetableSettings);
     if (!validation.valid) return conflictResponse(res, [{ day: data.day, ...validation }]);
 
     const updatePayload = withCalculatedSlots({ ...existing, ...req.body }, validation);
@@ -321,7 +432,13 @@ exports.getMyFacultyEntries = async (req, res) => {
       academicYear: req.query.academicYear,
       semester: req.query.semester,
     });
-    res.json({ success: true, data: timetable });
+    res.json({
+      success: true,
+      data: {
+        ...timetable,
+        timetableSettingsByScope: await getTimetableSettingsByScope(timetable.entries),
+      },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -396,15 +513,25 @@ exports.downloadMyPdf = async (req, res) => {
       ? (data.studentSection?.department || data.student?.section?.department || data.student?.branch || null)
       : (data.facultyDepartment || null);
 
+    const timetableSettings = role === 'student'
+      ? await getTimetableSettings(data.studentSection?.department, data.studentSection?.year)
+      : undefined;
+    const timetableSettingsByScope = role === 'faculty'
+      ? await getTimetableSettingsByScope(entries)
+      : undefined;
     await createTimetablePdf(res, {
       entries,
       role,
       headerName,
-      section: data.student?.section,
+      section: role === 'student'
+        ? { ...data.studentSection, ...(typeof data.student?.section === 'object' ? data.student.section : {}) }
+        : data.student?.section,
       studentBatch: data.student?.batch,
       academicYear,
       department,
       filename,
+      ...(timetableSettings ? { timetableSettings } : {}),
+      ...(timetableSettingsByScope ? { timetableSettingsByScope } : {}),
     });
     return;
   } catch (error) {
@@ -438,6 +565,7 @@ exports.downloadAdminPdf = async (req, res) => {
     const department = section.department;
     const filename = `Timetable_${cleanFilenamePart(section.department)}_${cleanFilenamePart(section.sectionName)}_${cleanFilenamePart(academicYear)}_Sem${selectedSemester}.pdf`;
 
+    const timetableSettings = await getTimetableSettings(section.department, section.year);
     await createTimetablePdf(res, {
       entries: await addFacultyNames(entries),
       role: 'admin',
@@ -447,6 +575,7 @@ exports.downloadAdminPdf = async (req, res) => {
       term,
       department,
       filename,
+      timetableSettings,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

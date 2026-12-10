@@ -8,7 +8,6 @@ const Subject = require('../models/Subject');
 const Lab = require('../models/Lab');
 const LabBatch = require('../models/LabBatch');
 const academicConfig = require('../../../shared/academicConfig.json');
-const slotConfig = require('../../../shared/timetableSlots.json');
 
 /**
  * Resolve the batch a student belongs to for each of their labs.
