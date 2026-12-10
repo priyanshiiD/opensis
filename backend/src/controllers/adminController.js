@@ -16,6 +16,7 @@ const AdmitCard = require('../models/AdmitCard');
 const Attendance = require('../models/Attendance');
 const Assignment = require('../models/Assignment');
 const { createStudentWorkbook, createFacultyWorkbook } = require('../utils/excelExport');
+const { buildAdminDashboardReport } = require('../services/adminDashboardReport');
 const xlsx = require('xlsx');
 const path = require('path');
 const fs = require('fs');
@@ -2630,6 +2631,15 @@ exports.getStats = async (req, res) => {
     res.json({ success: true, data: { students, faculty, subjects, notices } });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+exports.getDashboardReport = async (req, res) => {
+  try {
+    const report = await buildAdminDashboardReport();
+    return res.json({ success: true, data: report });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

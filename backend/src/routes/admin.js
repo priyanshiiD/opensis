@@ -20,6 +20,7 @@ router.patch('/departments/:code/restore', authorize('admin'), departmentCtrl.re
 router.get('/hod-signatures', authorize('admin'), hodSignatureCtrl.listSignatures);
 router.put('/hod-signatures/:department', authorize('admin'), hodSignatureUpload.single('signature'), hodSignatureCtrl.uploadSignature);
 router.delete('/hod-signatures/:department', authorize('admin'), hodSignatureCtrl.deleteSignature);
+router.get('/dashboard-report', authorize('admin'), ctrl.getDashboardReport);
 router.get('/attendance/report', authorize('admin'), attendanceCtrl.getReport);
 router.get('/attendance/export', authorize('admin'), attendanceCtrl.exportReport);
 router.patch('/attendance/submissions/review', authorize('admin'), attendanceCtrl.reviewSubmission);
